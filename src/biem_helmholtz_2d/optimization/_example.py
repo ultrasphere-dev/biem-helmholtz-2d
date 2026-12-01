@@ -18,7 +18,10 @@ from tqdm import tqdm
 
 from biem_helmholtz_2d._acoustic import plot_near_field_prepare, scattering_dirichlet
 from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
-from biem_helmholtz_2d._objective import field_objective, field_objective_derivative
+from biem_helmholtz_2d._objective import (
+    field_objective,
+    field_objective_derivative,
+)
 from biem_helmholtz_2d._pairs import off_diagonal_indices
 from biem_helmholtz_2d.optimization._shape import ParameterShape
 
@@ -203,7 +206,7 @@ def example_optimization(
     centers: Array,
     target: Array,
     weight_target: float,
-    include_cross_section: bool,
+    far_angles: Array | None,
     k: complex,
     alpha: complex,
     eta: complex,
@@ -219,7 +222,7 @@ def example_optimization(
     Example optimization using regularized projected gradient descent.
 
     Minimizes the mean squared total-field error at ``target``, optionally
-    adding the scattering cross section, subject to
+    adding the mean far-field intensity, subject to
     $\sum \sqrt{a_n^2 + b_n^2} \le 1$, where
     $u_{\mathrm{total}} = u_{\mathrm{scat}} + u_{\mathrm{inc}}$.
     The constant Fourier coefficient is fixed to $1$ on each body. The
@@ -269,8 +272,8 @@ def example_optimization(
         Observation points of shape (n_targets, 2).
     weight_target : float
         Weight of the mean squared point-field error.
-    include_cross_section : bool
-        Include the scattering cross section in the objective.
+    far_angles : Array or None
+        Observation angles in radians of shape (M,).
 
     """
     xp = array_namespace(centers, target)
@@ -301,10 +304,8 @@ def example_optimization(
         raise ValueError("target must contain finite real floating-point coordinates")
     if bool(xp.any(xp.linalg.vector_norm(centers[None, :, :] - target[:, None, :], axis=-1) <= 2)):
         raise ValueError("each target must be more than 2 from every center")
-    if not math.isfinite(weight_target) or weight_target < 0:
-        raise ValueError("weight_target must be finite and nonnegative")
-    if include_cross_section and desired_total_field != 0:
-        raise ValueError("the cloaking objective minimizes the total field itself")
+    if not math.isfinite(weight_target):
+        raise ValueError("weight_target must be finite")
     path.mkdir(parents=True, exist_ok=True)
     k = xp.asarray(k, device=device, dtype=xp.result_type(dtype, k))
     eta = xp.asarray(eta, device=device, dtype=xp.result_type(dtype, eta))
@@ -354,7 +355,7 @@ def example_optimization(
             phi,
             target=target,
             weight_target=weight_target,
-            include_cross_section=include_cross_section,
+            far_angles=far_angles,
             shape=shapes,
             incident_field=incident_field,
             k=k,
@@ -463,7 +464,7 @@ def example_optimization(
             "n_steps": n_steps,
             "target": real_array_to_list(target),
             "weight_target": weight_target,
-            "include_cross_section": include_cross_section,
+            "far_angles": None if far_angles is None else real_array_to_list(far_angles),
             "centers": real_array_to_list(centers_cpu),
             "desired_total_field": {
                 "real": float(desired_total_field.real),
@@ -657,7 +658,12 @@ def example_optimization_plot(path: Path, /) -> None:
         ax = axes[0, column]
         for history, _ in results:
             if history["alpha_reg"] == alpha:
-                ax.semilogy(history["val_hist"], color=colors[history["n_modes"]])
+                ax.plot(history["val_hist"], color=colors[history["n_modes"]])
+        ax.set_yscale(
+            "log"
+            if all(min(y) > 0 for line in ax.lines if (y := line.get_ydata()).size)
+            else "symlog"
+        )
         ax.set(xlabel="Iteration", title=f"Sobolev parameter alpha={alpha:g}")
     axes[0, 0].set_ylabel("Objective value")
     fig.suptitle("Optimization history")

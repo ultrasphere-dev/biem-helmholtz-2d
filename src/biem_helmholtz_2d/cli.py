@@ -1,14 +1,31 @@
+import json
 import pathlib
+from collections.abc import Callable
 from datetime import datetime
 from logging import DEBUG, INFO, basicConfig, getLogger
+from math import pi, tau
+from time import perf_counter
 from typing import Annotated, Any, Literal, Self
 
 import array_api_compat.numpy as xp
+from array_api.latest import Array
 from cyclopts import App, Parameter
+from ie_circle import NystromInterpolant, Shape
 from rich.logging import RichHandler
 
+from biem_helmholtz_2d._acoustic import scattering_dirichlet
+from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
+from biem_helmholtz_2d._objective import FieldTerm, field_objective
 from biem_helmholtz_2d.optimization._accuracy import example_accuracy, example_accuracy_plot
 from biem_helmholtz_2d.optimization._example import example_optimization, example_optimization_plot
+from biem_helmholtz_2d.optimization._fourier_optimization import (
+    FourierGeometryConstraints,
+    FourierOptimizationOptions,
+    optimize_fourier_shapes,
+)
+from biem_helmholtz_2d.optimization._geometry_checks import SubdivisionCertificateOptions
+from biem_helmholtz_2d.optimization._parametrization import ShapeFamily
+from biem_helmholtz_2d.optimization._shape import FourierShape
 
 try:
     import array_api_compat.torch as torch_xp
@@ -74,11 +91,16 @@ class Points(str):
 
 
 def _configuration(
-    objective: Literal["point", "cloaking"], /, *, device: Device, target: Points | None
+    objective: Literal["point", "cloaking"],
+    /,
+    *,
+    device: Device,
+    target: Points | None,
+    far_angles: tuple[float, ...] | None = None,
 ) -> dict[str, Any]:
     namespace = _namespace(device)
     if objective == "point":
-        config = {
+        config: dict[str, Any] = {
             "centers": [[-2.5, 0], [2.5, 0]],
             "k": 4,
             "alpha": 1,
@@ -87,7 +109,6 @@ def _configuration(
             "desired_total_field": 0,
             "n_solve": 256,
             "mode_counts": (3, 6, 9, 12),
-            "include_cross_section": False,
         }
     elif objective == "cloaking":
         # Equal-area samples on a Fermat spiral in the unit disk.
@@ -106,7 +127,6 @@ def _configuration(
             "desired_total_field": 0,
             "n_solve": 200,
             "mode_counts": (5, 10, 20),
-            "include_cross_section": True,
         }
     else:
         raise ValueError(f"unknown objective: {objective}")
@@ -115,6 +135,14 @@ def _configuration(
         target.values if target is not None else config["target"],
         dtype=namespace.float64,
         device=device,
+    )
+    if far_angles is None and objective == "cloaking":
+        count = 2 * config["n_solve"] - 1
+        far_angles = tuple(tau * i / count for i in range(count))
+    config["far_angles"] = (
+        None
+        if far_angles is None
+        else namespace.asarray(far_angles, dtype=namespace.float64, device=device)
     )
     return config
 
@@ -128,6 +156,7 @@ def optimize(
     objective: Literal["point", "cloaking"] = "point",
     target: Points | None = None,
     weight_target: float = 1.0,
+    far_angles: tuple[float, ...] | None = None,
     device: Device = _DEFAULT_DEVICE,
     n_quad: int | None = None,
     verbose: bool = False,
@@ -138,11 +167,13 @@ def optimize(
     Parameters
     ----------
     objective : Literal["point", "cloaking"]
-        Minimize the total field at the target(s), optionally with the scattering cross section.
+        Point-field or combined point and far-field loss.
     target : Points or None
         Comma-separated coordinates x1,y1,x2,y2,...; defaults depend on the objective.
     weight_target : float
-        Weight of the mean squared total field at the target points.
+        Signed weight of the mean squared total field at the target points.
+    far_angles : tuple[float, ...] or None
+        Observation angles in radians; cloaking defaults to a full turn.
     device : Device
         Array device: cpu, cuda, or cuda:N.
     n_quad : int or None
@@ -152,7 +183,7 @@ def optimize(
 
     """
     path = pathlib.Path(f"optimization/{datetime.now().strftime('%Y%m%d_%H%M%S')}")
-    config = _configuration(objective, device=device, target=target)
+    config = _configuration(objective, device=device, target=target, far_angles=far_angles)
     n_solve = config.pop("n_solve")
     mode_counts = config.pop("mode_counts")
     for alpha_reg in (0, 1, 1e-2, 1e-4):
@@ -175,6 +206,7 @@ def accuracy(
     objective: Literal["point", "cloaking"] = "point",
     target: Points | None = None,
     weight_target: float = 1.0,
+    far_angles: tuple[float, ...] | None = None,
     n_quad_ref: Annotated[int | None, Parameter(name=("--n-reference", "--n-quad-ref"))] = None,
     device: Device = _DEFAULT_DEVICE,
     n_solve: Values | None = None,
@@ -189,11 +221,13 @@ def accuracy(
     Parameters
     ----------
     objective : Literal["point", "cloaking"]
-        Minimize the total field at the target(s), optionally with the scattering cross section.
+        Point-field or combined point and far-field loss.
     target : Points or None
         Comma-separated coordinates x1,y1,x2,y2,...; defaults depend on the objective.
     weight_target : float
-        Weight of the mean squared total field at the target points.
+        Signed weight of the mean squared total field at the target points.
+    far_angles : tuple[float, ...] or None
+        Observation angles in radians; cloaking defaults to a full turn.
     n_quad_ref : int or None
         Reference parameter; defaults to 1.5 times the largest study parameter, rounded up.
     device : Device
@@ -210,7 +244,7 @@ def accuracy(
         Enable debug logging.
 
     """
-    config = _configuration(objective, device=device, target=target)
+    config = _configuration(objective, device=device, target=target, far_angles=far_angles)
     default_solve = config.pop("n_solve")
     n_modes = max(config.pop("mode_counts"))
     default_values = [2**power for power in range(1, default_solve.bit_length())]
@@ -229,6 +263,138 @@ def accuracy(
         seed=seed,
     )
     LOG.info("Saved accuracy studies to %s", path)
+
+
+@app.command()
+def compare_fourier(
+    *,
+    n: int,
+    n_modes: int,
+    n_steps: int,
+    n_reference: int,
+    device: Device = _DEFAULT_DEVICE,
+) -> None:
+    """Compare boundary families for point and far-field objectives."""
+    namespace = _namespace(device)
+
+    def real(x: Any, /) -> Array:
+        return namespace.asarray(x, dtype=namespace.float64, device=device)
+
+    def run(case: str, bounds: tuple[float, float] | None, sign: int, /) -> None:
+        fixed = int(bounds is not None)
+        centers = real([[0, 0], [-3.2, 0], [3.2, 0]] if fixed else [[-2.5, 0], [2.5, 0]])
+        target = None if fixed else real([[0.5, 2.5]])
+        k, alpha = real(1 if fixed else 4), real(1)
+        direction = real([1, 0])
+        incident = plane_wave(k, direction)
+        incident_grad = plane_wave_grad(k, direction)
+
+        def objective(
+            order: int, /
+        ) -> Callable[[NystromInterpolant, Shape], tuple[Array, list[FieldTerm]]]:
+            angles = None
+            if bounds is not None:
+                start, stop = bounds
+                indices = namespace.arange(2 * order - 1, dtype=k.dtype, device=device)
+                angles = start + (stop - start) * (
+                    indices + (0 if stop - start == tau else 0.5)
+                ) / len(indices)
+
+            def evaluate(
+                density: NystromInterpolant, shape: Shape, /
+            ) -> tuple[Array, list[FieldTerm]]:
+                return field_objective(
+                    density,
+                    shape=shape,
+                    target=target,
+                    weight_target=sign,
+                    far_angles=angles,
+                    incident_field=incident,
+                    k=k,
+                    alpha=alpha,
+                    eta=k,
+                    n_quad=order,
+                )
+
+            return evaluate
+
+        reference = objective(n_reference)
+        constraints = FourierGeometryConstraints(
+            design_disk_radius=2.5,
+            minimum_clearance=0.25,
+            minimum_chord_ratio=0.3,
+            scalar_profile_lower_bound=0.2,
+            scalar_profile_upper_bound=2,
+        )
+        options = FourierOptimizationOptions(
+            subdivision_certificate=SubdivisionCertificateOptions(
+                max_subdivision_boxes=32_768,
+                max_subdivision_depth=48,
+                roundoff_guard_factor=64,
+            ),
+            max_line_search_backtracks=28,
+            max_constraint_projection_iterations=12,
+            gradient_norm_tolerance=1e-12,
+            parameter_step_tolerance=1e-10,
+            projection_solver_tolerance=1e-13,
+            linearized_constraint_margin=1e-5,
+            armijo_decrease_factor=1e-4,
+            shape_derivative_batch_size=4,
+        )
+        for family in ShapeFamily:
+            start = perf_counter()
+            coeffs, history, solves = optimize_fourier_shapes(
+                centers,
+                family=family,
+                objective=objective(n),
+                incident_field=incident,
+                incident_gradient=incident_grad,
+                k=k,
+                alpha=alpha,
+                eta=k,
+                n_solve=n,
+                n_quad=n,
+                n_modes=n_modes,
+                n_steps=n_steps,
+                alpha_reg=0.1,
+                k_reg=3,
+                target_points=target,
+                constraints=constraints,
+                options=options,
+                n_fixed=fixed,
+            )
+            seconds = perf_counter() - start
+            shape = FourierShape(coeffs)
+            density = scattering_dirichlet(
+                k=k, shape=shape, incident_field=incident, alpha=alpha, eta=k, n=n_reference
+            )
+            print(
+                json.dumps({
+                    "case": case,
+                    "family": family,
+                    "n": n,
+                    "n_modes": n_modes,
+                    "n_reference": n_reference,
+                    "n_steps": n_steps,
+                    "device": str(device),
+                    "centers": namespace.asarray(centers, device="cpu").tolist(),
+                    "target": None
+                    if target is None
+                    else namespace.asarray(target, device="cpu").tolist(),
+                    "bounds": bounds,
+                    "intensity_history": [sign * loss for loss in history],
+                    "reference_intensity": sign * float(reference(density, shape)[0]),
+                    "forward_solves": solves,
+                    "seconds": seconds,
+                    "coefficients": namespace.asarray(coeffs, device="cpu").tolist(),
+                }),
+                flush=True,
+            )
+
+    run("point-min", None, 1)
+    run("point-max", None, -1)
+    run("full", (0, tau), 1)
+    run("sector", (-pi / 4, pi / 4), 1)
 
 
 @app.command()

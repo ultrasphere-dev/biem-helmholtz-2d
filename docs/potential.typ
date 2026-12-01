@@ -25,6 +25,8 @@
 #let slo = $caron(sl)$
 #let dlo = $caron(dl)$
 #let uin = $u_"in"$
+#let utot = $u_"tot"$
+#let jcloak = $J_"cloak"$
 #let dp(x, y) = $lr(chevron.l #x, #y chevron.r)$
 #let ip(x, y) = $lr(( #x, #y ))$
 #let hd = $hat(h)$
@@ -401,7 +403,8 @@ Shape derivatives of $slp$ and $dlp$ may be expressed by $ht1 (f(z)), dxapdxa$ a
   Let
   $
     u(x_0) := sum_(a in I) ((dl_(x_a) - i eta sl_(x_a)) psi_(x_a))(x_0),
-    quad J(x, psi_x) := ju(Re u(x_0), Im u(x_0)).
+    quad utot(x_0) := uin(x_0) + u(x_0), \
+    J(x, psi_x) := ju(Re utot(x_0), Im utot(x_0)).
   $
   For the choice
   $
@@ -410,7 +413,7 @@ Shape derivatives of $slp$ and $dlp$ may be expressed by $ht1 (f(z)), dxapdxa$ a
   of the sesquilinear form fixed above, the Riesz representation of the Frechet derivative with respect to each density is
   $
     grad_(psi_a) J(x, psi_x)(tau)
-      = (pdv(ju, x_1) + i pdv(ju, x_2))(u(x_0)) overline(K_a (x_0, tau)) quad (a in I),
+      = (pdv(ju, x_1) + i pdv(ju, x_2))(utot(x_0)) overline(K_a (x_0, tau)) quad (a in I),
   $
   where
   $
@@ -419,10 +422,10 @@ Shape derivatives of $slp$ and $dlp$ may be expressed by $ht1 (f(z)), dxapdxa$ a
   Especially, if $c in CC$ and $ju(z) = abs(z - c)^2$, then $(pdv(ju, x_1) + i pdv(ju, x_2))(z) = 2(z - c)$.
 ]
 #proof[
-  Fix $a in I$. For any $h_a in c2pi(CC)$,
+  Fix $a in I$. The incident field is independent of the density, so for any $h_a in c2pi(CC)$,
   $
     D_(psi_a) J(x, psi_x)[h_a]
-      = D ju(u(x_0))[((dl_(x_a) - i eta sl_(x_a)) h_a)(x_0)],
+      = D ju(utot(x_0))[((dl_(x_a) - i eta sl_(x_a)) h_a)(x_0)],
   $
   and
   $
@@ -432,49 +435,79 @@ Shape derivatives of $slp$ and $dlp$ may be expressed by $ht1 (f(z)), dxapdxa$ a
   Since $ju$ is real-valued, $D ju$ is real-linear, and hence
   $
     D_(psi_a) J(x, psi_x)[h_a]
-      & = pdv(ju, x_1)(u(x_0)) Re integral_0^(2 pi) K_a (x_0, tau) h_a (tau) dd(tau) \
-      & quad + pdv(ju, x_2)(u(x_0)) Im integral_0^(2 pi) K_a (x_0, tau) h_a (tau) dd(tau) \
-      & = Re integral_0^(2 pi) (pdv(ju, x_1) - i pdv(ju, x_2))(u(x_0)) K_a (x_0, tau) h_a (tau) dd(tau) \
-      & = Re integral_0^(2 pi) (pdv(ju, x_1) + i pdv(ju, x_2))(u(x_0)) overline(K_a (x_0, tau)) overline(h_a (tau)) dd(tau).
+      & = pdv(ju, x_1)(utot(x_0)) Re integral_0^(2 pi) K_a (x_0, tau) h_a (tau) dd(tau) \
+      & quad + pdv(ju, x_2)(utot(x_0)) Im integral_0^(2 pi) K_a (x_0, tau) h_a (tau) dd(tau) \
+      & = Re integral_0^(2 pi) (pdv(ju, x_1) - i pdv(ju, x_2))(utot(x_0)) K_a (x_0, tau) h_a (tau) dd(tau) \
+      & = Re integral_0^(2 pi) (pdv(ju, x_1) + i pdv(ju, x_2))(utot(x_0)) overline(K_a (x_0, tau)) overline(h_a (tau)) dd(tau).
   $
   Comparing with $Re dp(grad_(psi_a) J, h_a)$ proves the result for every $a in I$.
 ]
 
-#definition[Scattering cross section][
+#definition[Far-field pattern][
   Let $I$ and $x := (x_a)_(a in I)$ be those in @bie. Let $psi := (psi_a)_(a in I) in c2pi(CC)^I$ and $alpha, eta in CC$.
   For $hat(xi) in SS^1$, define
   $
     K_a^(infinity)(hat(xi), tau) &:= alpha dlfar_(x_a) (hat(xi), tau) - i eta slfar_(x_a) (hat(xi), tau), \
     u^(infinity)(hat(xi)) &:= sum_(a in I) integral_0^(2 pi) K_a^(infinity)(hat(xi), tau) psi_a(tau) dd(tau).
   $
-  The scattering cross section and its objective are
-  $
-    sigma := integral_0^(2 pi) abs(u^(infinity)(cos(theta), sin(theta)))^2 dd(theta),
-    quad J(x, psi) := sigma.
-  $
 ]
-#theorem[Riesz representation for scattering cross section][
-  For the sesquilinear form $dp(f, g) = integral_0^(2 pi) f(t) overline(g(t)) dd(t)$ and $d(theta) := (cos(theta), sin(theta))$, the density gradient is
+#theorem[Riesz representation for far-field evaluation][
+  Let $I$, $x := (x_a)_(a in I)$, $psi := (psi_a)_(a in I)$ be those above.
+  Let $hat(xi) in SS^1$ and $ju in C^1(RR^2, RR)$.
+  Let $J(x, psi) := ju(Re u^(infinity)(hat(xi)), Im u^(infinity)(hat(xi)))$.
+  For $dp(f, g) = integral_0^(2 pi) f(t) overline(g(t)) dd(t)$,
   $
     grad_(psi_a) J(x, psi)(tau)
-      = 2 integral_0^(2 pi) u^(infinity)(d(theta)) overline(K_a^(infinity)(d(theta), tau)) dd(theta) quad (a in I).
+      = (pdv(ju, x_1) + i pdv(ju, x_2))(u^(infinity)(hat(xi))) overline(K_a^(infinity)(hat(xi), tau)) quad (a in I),
   $
-  The shape derivative at fixed density is
+  and
   $
     D_(x_a) J(x, psi)[h_a]
-      = 2 Re integral_0^(2 pi) overline(u^(infinity)(d(theta)))
-        integral_0^(2 pi) (K_a^(infinity))'[h_a](d(theta), tau) psi_a(tau) dd(tau) dd(theta).
+      = Re (pdv(ju, x_1) - i pdv(ju, x_2))(u^(infinity)(hat(xi)))
+        integral_0^(2 pi) (K_a^(infinity))'[h_a](hat(xi), tau) psi_a(tau) dd(tau) quad (a in I).
   $
 ]
 #proof[
-  For a perturbation $v_a$ of the density,
+  Fix $a in I$. For any $v_a in c2pi(CC)$,
   $
     D_(psi_a) J(x, psi)[v_a]
-      &= 2 Re integral_0^(2 pi) overline(u^(infinity)(d(theta)))
-        integral_0^(2 pi) K_a^(infinity)(d(theta), tau) v_a(tau) dd(tau) dd(theta) \
-      &= Re dp(grad_(psi_a) J(x, psi), v_a).
+      &= D ju(u^(infinity)(hat(xi)))[integral_0^(2 pi) K_a^(infinity)(hat(xi), tau) v_a(tau) dd(tau)] \
+      &= Re integral_0^(2 pi) (pdv(ju, x_1) - i pdv(ju, x_2))(u^(infinity)(hat(xi))) K_a^(infinity)(hat(xi), tau) v_a(tau) dd(tau) \
+      &= Re integral_0^(2 pi) (pdv(ju, x_1) + i pdv(ju, x_2))(u^(infinity)(hat(xi))) overline(K_a^(infinity)(hat(xi), tau)) overline(v_a(tau)) dd(tau).
   $
-  Differentiating $u^infinity$ at fixed density and applying the real chain rule gives the shape derivative.
+  Comparing with $Re dp(grad_(psi_a) J, v_a)$ gives $grad_(psi_a) J$.
+  Replacing $K_a^(infinity) v_a$ by $(K_a^(infinity))'[h_a] psi_a$ gives $D_(x_a) J[h_a]$.
+]
+
+#definition[Angular far-field objective][
+  Let $d(theta) := (cos(theta), sin(theta))$ and let $mu$ be a finite Borel measure on $[0, 2 pi)$.
+  Define
+  $
+    J_infinity(x, psi) := integral_([0, 2 pi)) abs(u^(infinity)(d(theta)))^2 dd(mu(theta)).
+  $
+  In particular, $dd(mu(theta)) = dd(theta)$ gives the scattering cross section $sigma$, and $mu = sum_(m = 1)^M w_m delta_(theta_m)$ gives the weighted discrete objective.
+]
+#theorem[Riesz representation for angular far-field objective][
+  For $dp(f, g) = integral_0^(2 pi) f(t) overline(g(t)) dd(t)$,
+  $
+    grad_(psi_a) J_infinity(x, psi)(tau)
+      &= 2 integral_([0, 2 pi)) u^(infinity)(d(theta)) overline(K_a^(infinity)(d(theta), tau)) dd(mu(theta)) quad (a in I), \
+    D_(x_a) J_infinity(x, psi)[h_a]
+      &= 2 Re integral_([0, 2 pi)) overline(u^(infinity)(d(theta)))
+        integral_0^(2 pi) (K_a^(infinity))'[h_a](d(theta), tau) psi_a(tau) dd(tau) dd(mu(theta)) quad (a in I).
+  $
+]
+#proof[
+  Apply the previous theorem with $ju(z) = abs(z)^2$ at $hat(xi) = d(theta)$ and integrate with respect to $mu$.
+]
+
+#definition[Cloaking objective][
+  Let $(x_j)_(j = 1)^P subset RR^2 without union_(a in I) overline(Omega_(x_a))$ and $w in RR$.
+  Let $utot(x_j) := uin(x_j) + sum_(a in I) ((alpha dl_(x_a) - i eta sl_(x_a)) psi_a)(x_j)$.
+  Define
+  $
+    jcloak(x, psi) := J_infinity(x, psi) + w/P sum_(j = 1)^P abs(utot(x_j))^2.
+  $
 ]
 
 == Reguralization

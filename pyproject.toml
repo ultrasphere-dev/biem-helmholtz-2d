@@ -107,6 +107,7 @@ lint.isort.known-first-party = [ "biem_helmholtz_2d", "tests" ]
 addopts = """\
     -v
     -n auto
+    --dist=loadfile
     -Wdefault
     --cov=biem_helmholtz_2d
     --cov-report=term

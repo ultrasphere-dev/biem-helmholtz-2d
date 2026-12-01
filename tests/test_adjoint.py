@@ -11,10 +11,7 @@ from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
 from biem_helmholtz_2d._objective import (
     field_objective,
     field_objective_derivative,
-    scattering_cross_section,
 )
-from biem_helmholtz_2d._potential_far import kernel as far_kernel
-from biem_helmholtz_2d._potential_far_derivative import kernel as far_derivative_kernel
 from biem_helmholtz_2d._potential_inner import kernel as near_kernel
 from biem_helmholtz_2d._potential_inner_derivative import kernel as near_derivative_kernel
 
@@ -67,7 +64,7 @@ def test_cloaking_derivative(
             density,
             target=target,
             weight_target=weight_target,
-            include_cross_section=True,
+            far_angles=t,
             shape=boundary_shape,
             incident_field=incident,
             k=k,
@@ -83,7 +80,8 @@ def test_cloaking_derivative(
     total = incident(target) + near_field(
         density, target, k=k, shape=boundary, alpha=alpha, eta=eta, n=quad
     )
-    expected_value = scattering_cross_section(far) + weight_target * xp.sum(xp.abs(total) ** 2) / 3
+    expected_far = xp.sum(xp.abs(far) ** 2) / t.shape[0]
+    expected_value = expected_far + weight_target * xp.sum(xp.abs(total) ** 2) / 3
     assert float(value) == pytest.approx(float(expected_value), rel=1e-13, abs=1e-13)
     _, derivative = field_objective_derivative(
         density,
@@ -123,6 +121,9 @@ def test_cloaking_derivative(
         (2, 0, 0, 1, 1, 0, "squared", "translation"),
         (1, 0, 0, 1, 1, 0, "cross_section", "shape"),
         (2, 1, 4, 1 + 0.1j, 0.8 - 0.2j, 0, "cross_section", "shape"),
+        (2, 1, 4, 1, 1, 0, "sector", "shape"),
+        (2, 0, 0, 1, 1, 0, "far_point", "shape"),
+        (2, 0, 0, 1, 1, 0.2 + 0.1j, "near_point_max", "shape"),
     ],
 )
 def test_adjoint_central_derivative(
@@ -164,35 +165,48 @@ def test_adjoint_central_derivative(
     minus_shape = _TestShape(base_shape, shape_h, -step * h_amplitude, centers - step * h_centers)
     quad = n + quadrature_offset
     t, _ = trapezoidal_quadrature(quad, xp=xp, device=device, dtype=dtype)
-    directions = xp.stack([xp.cos(t), xp.sin(t)], axis=-1)
-    observations = directions if objective == "cross_section" else point[None, :]
-    kernel, derivative_kernel = (
-        (far_kernel, far_derivative_kernel)
-        if objective == "cross_section"
-        else (near_kernel, near_derivative_kernel)
-    )
+    far_angles = None
+    if objective == "cross_section":
+        far_angles = t
+    elif objective == "sector":
+        far_angles = [0.55, 0.775, 1.15, 1.425]
+    elif objective == "far_point":
+        far_angles = [0.5]
+    observations = point[None, :]
 
-    def field_for(boundary: Shape, /) -> Any:
+    def evaluate(boundary: Shape, /) -> tuple[Any, Any, Any]:
         density = scattering_dirichlet(
             k=k, shape=boundary, incident_field=incident, alpha=alpha, eta=eta, n=n
         )
-        evaluator = far_field if objective == "cross_section" else near_field
-        return evaluator(density, observations, shape=boundary, k=k, alpha=alpha, eta=eta, n=quad)
+        if far_angles is not None or objective == "near_point_max":
+            value, terms = field_objective(
+                density,
+                target=observations if objective == "near_point_max" else None,
+                weight_target=-1,
+                far_angles=far_angles,
+                shape=boundary,
+                incident_field=incident if objective == "near_point_max" else None,
+                k=k,
+                alpha=alpha,
+                eta=eta,
+                n_quad=quad,
+                desired_total_field=target_value,
+            )
+        else:
+            field = near_field(
+                density, observations, shape=boundary, k=k, alpha=alpha, eta=eta, n=quad
+            )
+            if objective == "squared":
+                value, gradient = xp.abs(field[0] - target) ** 2, 2 * (field - target)
+            else:
+                value, gradient = xp.real(field[0]), xp.ones_like(field)
+            terms = [(observations, gradient, near_kernel, near_derivative_kernel)]
+        return density, value, terms
 
-    density = scattering_dirichlet(
-        k=k, shape=shape, incident_field=incident, alpha=alpha, eta=eta, n=n
-    )
-    evaluator = far_field if objective == "cross_section" else near_field
-    field = evaluator(density, observations, shape=shape, k=k, alpha=alpha, eta=eta, n=quad)
-    if objective == "cross_section":
-        field_gradient = 2 * field * (2 * xp.pi / directions.shape[0])
-    elif objective == "squared":
-        field_gradient = 2 * (field - target)
-    else:
-        field_gradient = xp.ones_like(field)
+    density, value, terms = evaluate(shape)
     _, directional = field_objective_derivative(
         density,
-        [(observations, field_gradient, kernel, derivative_kernel)],
+        terms,
         incident_gradient=incident_grad(shape.x(t)),
         shape=shape,
         k=k,
@@ -202,16 +216,12 @@ def test_adjoint_central_derivative(
         n_quad=quad,
     )
     actual = directional(h_shape)
-    plus, minus = field_for(plus_shape), field_for(minus_shape)
-    if objective == "cross_section":
-        expected = (scattering_cross_section(plus) - scattering_cross_section(minus)) / (2 * step)
-        if n_scatterers == 1 and isinstance(base_shape, CircleShape):
-            reference = 4 * sum(abs(jv(m, 1) / hankel1(m, 1)) ** 2 for m in range(-30, 31))
-            assert float(scattering_cross_section(field)) == pytest.approx(reference, rel=1e-11)
-    elif objective == "squared":
-        expected = (xp.abs(plus[0] - target) ** 2 - xp.abs(minus[0] - target) ** 2) / (2 * step)
-    else:
-        expected = xp.real(plus[0] - minus[0]) / (2 * step)
+    expected = (evaluate(plus_shape)[1] - evaluate(minus_shape)[1]) / (2 * step)
+    if objective == "cross_section" and n_scatterers == 1 and isinstance(base_shape, CircleShape):
+        reference = 4 * sum(abs(jv(m, 1) / hankel1(m, 1)) ** 2 for m in range(-30, 31))
+        assert float(value) * (2 * xp.pi) == pytest.approx(reference, rel=1e-11)
+    if objective == "near_point_max":
+        assert float(value) < 0
     assert float(actual) == pytest.approx(float(expected), rel=1e-5, abs=1e-8)
     if n_scatterers == 1:
         point32 = xp.astype(point, xp.float32)

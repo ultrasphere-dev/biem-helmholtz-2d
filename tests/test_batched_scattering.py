@@ -22,7 +22,6 @@ from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
 from biem_helmholtz_2d._objective import (
     field_objective,
     field_objective_derivative,
-    scattering_cross_section,
 )
 from biem_helmholtz_2d._potential_far import kernel as far_kernel
 from biem_helmholtz_2d._potential_far_derivative import kernel as far_derivative_kernel
@@ -97,6 +96,7 @@ def test_batched_cloaking(xp: ArrayNamespace, dtype: Any, device: Any, n_scatter
     direction = xp.asarray([1, 0], dtype=dtype, device=device)
     n, quad = 8, 10
     t, _ = trapezoidal_quadrature(quad, xp=xp, device=device, dtype=dtype)
+    far_angles, _ = trapezoidal_quadrature(quad, xp=xp, device=device, dtype=dtype)
 
     def evaluate(k: Any, alpha: Any, eta: Any) -> tuple[Any, Any]:
         incident = plane_wave(k, direction)
@@ -107,7 +107,7 @@ def test_batched_cloaking(xp: ArrayNamespace, dtype: Any, device: Any, n_scatter
             density,
             target=target,
             weight_target=0.7,
-            include_cross_section=True,
+            far_angles=far_angles,
             shape=shape,
             incident_field=incident,
             k=k,
@@ -242,9 +242,14 @@ def test_batched_scattering_and_adjoint(
         objective_field = far_field(phi, observations, k=k, shape=shape, alpha=alpha, eta=eta, n=n)
         field_gradient = 2 * objective_field * (2 * xp.pi / observations.shape[0])
         kernel, derivative_kernel = far_kernel, far_derivative_kernel
-        assert scattering_cross_section(objective_field).shape == batch_shape
-        constant_cross_section = scattering_cross_section(xp.ones_like(objective_field))
-        assert bool(xp.all(xp.abs(constant_cross_section - 2 * xp.pi) < 500 * xp.finfo(dtype).eps))
+        value, _ = field_objective(
+            phi, far_angles=t, shape=shape, k=k, alpha=alpha, eta=eta, n_quad=n
+        )
+        intensity = xp.abs(objective_field) ** 2
+        expected = xp.sum(intensity, axis=0) / observations.shape[0]
+        tolerance = 500 * xp.finfo(dtype).eps
+        assert value.shape == batch_shape
+        assert bool(xp.all(xp.abs(value - expected) < tolerance))
     elif objective == "linear":
         observations = xp.concat([points, point[None, :]], axis=0)
         field_gradient = xp.ones(observations.shape[0], dtype=dtype, device=device)

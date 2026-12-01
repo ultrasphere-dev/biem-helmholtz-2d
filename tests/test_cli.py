@@ -65,7 +65,16 @@ def test_accuracy_and_plot(
         "8",
     ]
     if custom_target:
-        args += ["--target", "0,0.1,0,0.6,0.3,0.5", "--weight-target", "0.7"]
+        args += [
+            "--target",
+            "0,0.1,0,0.6,0.3,0.5",
+            "--weight-target",
+            "0.7",
+            "--far-angles",
+            "-0.5",
+            "--far-angles",
+            "0.5",
+        ]
     invoke(args)
     files = list((tmp_path / "accuracy").rglob("accuracy.json"))
     assert len(files) == 1
@@ -87,7 +96,10 @@ def test_accuracy_and_plot(
     for actual, expected in zip(data["settings"]["target"], expected_target, strict=True):
         assert actual == pytest.approx(expected, abs=1e-14)
     assert data["settings"]["weight_target"] == pytest.approx(0.7 if custom_target else 1)
-    assert data["settings"]["include_cross_section"] is (objective == "cloaking")
+    expected_angles = [-0.5, 0.5] if custom_target else defaults["far_angles"]
+    assert data["settings"]["far_angles"] == (
+        None if expected_angles is None else list(expected_angles)
+    )
     assert data["total_field"]["extent"] == pytest.approx(
         [-5, 5, -3, 3.5] if objective == "point" else [-5.7, 5.7, -6.2, 6.2]
     )

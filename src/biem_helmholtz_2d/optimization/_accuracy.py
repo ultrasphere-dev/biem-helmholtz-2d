@@ -26,7 +26,10 @@ from biem_helmholtz_2d._acoustic import (
     scattering_dirichlet,
 )
 from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
-from biem_helmholtz_2d._objective import field_objective, field_objective_derivative
+from biem_helmholtz_2d._objective import (
+    field_objective,
+    field_objective_derivative,
+)
 from biem_helmholtz_2d.optimization._shape import ParameterShape
 
 
@@ -39,7 +42,7 @@ def example_accuracy(
     eta: float,
     target: Array,
     weight_target: float,
-    include_cross_section: bool,
+    far_angles: Array | None,
     desired_total_field: complex,
     n_solve: Sequence[int],
     n_quad: Sequence[int],
@@ -53,10 +56,8 @@ def example_accuracy(
         raise ValueError("centers must have shape (n_scatterers, 2) with n_scatterers > 0")
     if n_modes < 1 or step <= 0 or not math.isfinite(step):
         raise ValueError("n_modes and step must be positive and step must be finite")
-    if not math.isfinite(weight_target) or weight_target < 0:
-        raise ValueError("weight_target must be finite and nonnegative")
-    if include_cross_section and desired_total_field != 0:
-        raise ValueError("the cloaking objective minimizes the total field itself")
+    if not math.isfinite(weight_target):
+        raise ValueError("weight_target must be finite")
     steps = [step * 10**power for power in range(-3, 4)]
     if any(h <= 0 or not math.isfinite(h) for h in steps):
         raise ValueError("central-difference steps must be positive and finite")
@@ -150,7 +151,7 @@ def example_accuracy(
             density,
             target=target,
             weight_target=weight_target,
-            include_cross_section=include_cross_section,
+            far_angles=far_angles,
             shape=shape,
             incident_field=incident,
             k=wave_number,
@@ -194,7 +195,7 @@ def example_accuracy(
             density,
             target=target,
             weight_target=weight_target,
-            include_cross_section=include_cross_section,
+            far_angles=far_angles,
             shape=boundary,
             incident_field=incident,
             k=wave_number,
@@ -261,7 +262,7 @@ def example_accuracy(
             "eta": eta,
             "target": serialize(target),
             "weight_target": weight_target,
-            "include_cross_section": include_cross_section,
+            "far_angles": None if far_angles is None else serialize(far_angles),
             "desired_total_field": {
                 "real": desired_total_field.real,
                 "imag": desired_total_field.imag,

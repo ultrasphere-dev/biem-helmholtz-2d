@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from numbers import Real
 
 from array_api.latest import Array
 from array_api_compat import array_namespace
@@ -18,23 +19,15 @@ from ._potential_inner_derivative import kernel as near_derivative_kernel
 FieldTerm = tuple[Array, Array, Callable[..., Array], Callable[..., Array]]
 
 
-def scattering_cross_section(far_field: Array, /) -> Array:
-    r"""Integrate $|u^\infty|^2$ over a full turn of equally spaced samples (M, ...)."""
-    if far_field.ndim == 0 or far_field.shape[0] == 0:
-        raise ValueError("far_field must contain at least one direction")
-    xp = array_namespace(far_field)
-    return xp.sum(xp.abs(far_field) ** 2, axis=0) * (2 * xp.pi / far_field.shape[0])
-
-
 def field_objective(
     density: NystromInterpolant,
     /,
     *,
-    target: Array,
-    weight_target: float,
-    include_cross_section: bool,
+    target: Array | None = None,
+    weight_target: float = 1.0,
+    far_angles: Array | Sequence[float] | None = None,
     shape: Shape,
-    incident_field: Callable[[Array], Array],
+    incident_field: Callable[[Array], Array] | None = None,
     k: Array,
     alpha: Array,
     eta: Array,
@@ -42,50 +35,76 @@ def field_objective(
     desired_total_field: complex = 0j,
 ) -> tuple[Array, list[FieldTerm]]:
     r"""
-    Evaluate point-field loss and optionally the scattering cross section.
+    Evaluate a sum of near- and far-field objectives.
 
-    ``target`` contains the observation points (P, 2). The point term is
-    ``weight_target`` times the mean squared total-field error. When
-    ``include_cross_section`` is true, the cross section is added and the
-    desired field must be zero. The returned field terms can be passed to
-    :func:`field_objective_derivative` to compute one adjoint for the sum.
+    If ``target`` is given, the near term is the mean squared total-field
+    error at points (P, 2), scaled by the signed ``weight_target``.
+    ``far_angles`` is a sequence of angles in radians of shape (M,). The far
+    term is the mean squared scattered far field at exactly these angles.
+    The returned terms give one adjoint for the sum.
+
+    Examples
+    --------
+    >>> import array_api_compat.numpy as xp
+    >>> from ie_circle import CircleShape
+    >>> from biem_helmholtz_2d._acoustic import scattering_dirichlet
+    >>> k = xp.asarray(1.)
+    >>> shape = CircleShape(1)
+    >>> def incident(x): return xp.exp(1j * x[..., 0])
+    >>> density = scattering_dirichlet(k=k, shape=shape, incident_field=incident,
+    ...                                alpha=k, eta=k, n=12)
+    >>> value, terms = field_objective(density, far_angles=[-0.5, 0, 0.5],
+    ...                                shape=shape, k=k, alpha=k, eta=k, n_quad=12)
+    >>> float(value) > 0 and terms[0][0].shape == (3, 2)
+    True
+
     """
-    xp = array_namespace(target, k, alpha, eta)
-    if target.ndim != 2 or target.shape[0] == 0 or target.shape[1] != 2:
-        raise ValueError("target must have shape (n_points, 2) with n_points > 0")
-    if not math.isfinite(weight_target) or weight_target < 0:
-        raise ValueError("weight_target must be finite and nonnegative")
-    if include_cross_section and desired_total_field != 0:
-        raise ValueError("the cloaking objective minimizes the total field itself")
-    if not xp.isdtype(target.dtype, ("real floating", "integral")):
-        raise ValueError("target points must be real")
-    if not bool(xp.all(xp.isfinite(target))):
-        raise ValueError("target points must be finite")
-    scattered = near_field(density, target, shape=shape, k=k, alpha=alpha, eta=eta, n=n_quad)
-    points = target[(slice(None),) + (None,) * (scattered.ndim - 1) + (slice(None),)]
-    residual = scattered + incident_field(points) - desired_total_field
-    value = weight_target * xp.sum(xp.abs(residual) ** 2, axis=0) / target.shape[0]
-    terms: list[FieldTerm] = [
-        (
+    angles = None if isinstance(far_angles, Sequence) else far_angles
+    xp = array_namespace(target, k, alpha, eta, angles)
+    if isinstance(far_angles, Sequence):
+        if any(not isinstance(angle, Real) for angle in far_angles):
+            raise ValueError("far_angles must contain real angles")
+        angles = xp.asarray(far_angles, dtype=xp.real(k).dtype, device=k.device)
+    if angles is not None:
+        check_shapes("M", angles, names="far_angles")
+        if angles.shape[0] == 0 or not xp.isdtype(angles.dtype, ("real floating", "integral")):
+            raise ValueError("far_angles must be a nonempty sequence of real angles")
+        if not bool(xp.all(xp.isfinite(angles))):
+            raise ValueError("far_angles must be finite")
+    value = None
+    terms: list[FieldTerm] = []
+    if target is not None:
+        check_shapes("PD,D", target, (2,), names="target,coordinates")
+        if target.shape[0] == 0 or target.shape[1] != 2:
+            raise ValueError("target must have shape (n_points, 2) with n_points > 0")
+        if not math.isfinite(weight_target):
+            raise ValueError("weight_target must be finite")
+        if not xp.isdtype(target.dtype, ("real floating", "integral")):
+            raise ValueError("target points must be real")
+        if not bool(xp.all(xp.isfinite(target))):
+            raise ValueError("target points must be finite")
+        if incident_field is None:
+            raise ValueError("incident_field is required with target points")
+        scattered = near_field(density, target, shape=shape, k=k, alpha=alpha, eta=eta, n=n_quad)
+        points = target[(slice(None),) + (None,) * (scattered.ndim - 1) + (slice(None),)]
+        residual = scattered + incident_field(points) - desired_total_field
+        value = weight_target * xp.sum(xp.abs(residual) ** 2, axis=0) / target.shape[0]
+        terms.append((
             target,
             (2 * weight_target / target.shape[0]) * residual,
             near_kernel,
             near_derivative_kernel,
-        )
-    ]
-    if include_cross_section:
-        theta, _ = trapezoidal_quadrature(
-            n_quad, xp=xp, device=target.device, dtype=xp.result_type(target, xp.real(k))
-        )
-        directions = xp.stack([xp.cos(theta), xp.sin(theta)], axis=-1)
-        field = far_field(density, directions, shape=shape, k=k, alpha=alpha, eta=eta, n=n_quad)
-        value = value + scattering_cross_section(field)
-        terms.append((
-            directions,
-            (4 * xp.pi / directions.shape[0]) * field,
-            far_kernel,
-            far_derivative_kernel,
         ))
+    if angles is not None:
+        if xp.isdtype(angles.dtype, "integral"):
+            angles = xp.astype(angles, xp.real(k).dtype)
+        directions = xp.stack([xp.cos(angles), xp.sin(angles)], axis=-1)
+        field = far_field(density, directions, shape=shape, k=k, alpha=alpha, eta=eta, n=n_quad)
+        far_value = xp.mean(xp.abs(field) ** 2, axis=0)
+        value = far_value if value is None else value + far_value
+        terms.append((directions, (2 / angles.shape[0]) * field, far_kernel, far_derivative_kernel))
+    if value is None:
+        raise ValueError("target or far_angles is required")
     return value, terms
 
 
@@ -174,8 +193,8 @@ def field_objective_derivative(
 
     Each term contains observations (M, 2), field gradients (M, ...batch),
     the sampled field kernel, and its shape-derivative kernel. Gradients include
-    observation integration factors; for the cross section this is
-    $(4\pi/M)u^\infty$. ``incident_gradient`` has shape
+    observation weights; for a far-field intensity term this is
+    $(2/M) u^\infty(d_m)$. ``incident_gradient`` has shape
     (2*n_quad-1, ...batch, C, 2).
     """
     if not terms:

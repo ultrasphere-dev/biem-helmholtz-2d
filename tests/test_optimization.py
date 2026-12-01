@@ -28,7 +28,7 @@ def test_optimization(
                 centers=centers,
                 target=xp.asarray([[-2, 3]], dtype=dtype, device=device),
                 weight_target=1.0,
-                include_cross_section=False,
+                far_angles=None,
                 n_modes=n_modes,
                 n_steps=2,
                 alpha=1,
@@ -105,7 +105,7 @@ def test_zero_gradient_is_reported(
             centers=xp.asarray([[0, 0]], dtype=dtype, device=device),
             target=xp.asarray([[-2, 3]], dtype=dtype, device=device),
             weight_target=1,
-            include_cross_section=False,
+            far_angles=None,
             k=1,
             alpha=1,
             eta=1,
@@ -123,7 +123,7 @@ def test_cloaking_optimization(xp: ArrayNamespace, dtype: Any, device: Any, tmp_
         centers=xp.asarray([[0, 0], [5, 0]], dtype=dtype, device=device),
         target=xp.asarray([[-2, 3], [2, 3]], dtype=dtype, device=device),
         weight_target=0.7,
-        include_cross_section=True,
+        far_angles=xp.linspace(-0.5, 0.5, 12, dtype=dtype, device=device),
         k=1,
         alpha=1,
         eta=1,
@@ -135,7 +135,7 @@ def test_cloaking_optimization(xp: ArrayNamespace, dtype: Any, device: Any, tmp_
     history = json.loads((tmp_path / "optimization_history.json").read_text())
     assert history["target"] == [[-2, 3], [2, 3]]
     assert history["weight_target"] == pytest.approx(0.7)
-    assert history["include_cross_section"] is True
+    assert len(history["far_angles"]) == 12
     assert history["n"] == 12 and history["n_quad"] == 14
     assert history["val_hist"][-1] < history["val_hist"][0]
     assert all(b <= a for a, b in zip(history["val_hist"], history["val_hist"][1:], strict=False))
