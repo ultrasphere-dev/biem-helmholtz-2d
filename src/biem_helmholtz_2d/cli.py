@@ -1,31 +1,15 @@
-import json
 import pathlib
-from collections.abc import Callable
 from datetime import datetime
 from logging import DEBUG, INFO, basicConfig, getLogger
-from math import pi, tau
-from time import perf_counter
+from math import tau
 from typing import Annotated, Any, Literal, Self
 
 import array_api_compat.numpy as xp
-from array_api.latest import Array
 from cyclopts import App, Parameter
-from ie_circle import NystromInterpolant, Shape
 from rich.logging import RichHandler
 
-from biem_helmholtz_2d._acoustic import scattering_dirichlet
-from biem_helmholtz_2d._incident import plane_wave, plane_wave_grad
-from biem_helmholtz_2d._objective import FieldTerm, field_objective
 from biem_helmholtz_2d.optimization._accuracy import example_accuracy, example_accuracy_plot
 from biem_helmholtz_2d.optimization._example import example_optimization, example_optimization_plot
-from biem_helmholtz_2d.optimization._fourier_optimization import (
-    FourierGeometryConstraints,
-    FourierOptimizationOptions,
-    optimize_fourier_shapes,
-)
-from biem_helmholtz_2d.optimization._geometry_checks import SubdivisionCertificateOptions
-from biem_helmholtz_2d.optimization._parametrization import ShapeFamily
-from biem_helmholtz_2d.optimization._shape import FourierShape
 
 try:
     import array_api_compat.torch as torch_xp
@@ -159,6 +143,12 @@ def optimize(
     far_angles: tuple[float, ...] | None = None,
     device: Device = _DEFAULT_DEVICE,
     n_quad: int | None = None,
+    move_centers: bool = False,
+    free_radius: bool = False,
+    k_interior: float | None = None,
+    transmission_lambda: float = 1.0,
+    barzilai_borwein: bool = False,
+    lbfgs: bool = False,
     verbose: bool = False,
 ) -> None:
     """
@@ -178,6 +168,18 @@ def optimize(
         Array device: cpu, cuda, or cuda:N.
     n_quad : int or None
         Integration parameter; defaults to the solve parameter.
+    move_centers : bool
+        Allow scatterer centers to move within disk-clearance bounds.
+    free_radius : bool
+        Allow each scatterer's mean radius to vary within positivity bounds.
+    k_interior : float or None
+        Interior wavenumber for transmission scattering; None uses Dirichlet.
+    transmission_lambda : float
+        Flux ratio parameter for transmission scattering.
+    barzilai_borwein : bool
+        Use Barzilai-Borwein spectral step sizes with non-monotone line search.
+    lbfgs : bool
+        Use W-metric projected L-BFGS with Riesz fallback on active bounds.
     verbose : bool
         Enable debug logging.
 
@@ -196,6 +198,12 @@ def optimize(
                 n_steps=25,
                 weight_target=weight_target,
                 alpha_reg=alpha_reg,
+                move_centers=move_centers,
+                free_radius=free_radius,
+                k_interior=k_interior,
+                transmission_lambda=transmission_lambda,
+                barzilai_borwein=barzilai_borwein,
+                lbfgs=lbfgs,
                 path=path / f"alpha_reg_{alpha_reg}" / f"n_modes_{n_modes}",
             )
 
@@ -263,138 +271,6 @@ def accuracy(
         seed=seed,
     )
     LOG.info("Saved accuracy studies to %s", path)
-
-
-@app.command()
-def compare_fourier(
-    *,
-    n: int,
-    n_modes: int,
-    n_steps: int,
-    n_reference: int,
-    device: Device = _DEFAULT_DEVICE,
-) -> None:
-    """Compare boundary families for point and far-field objectives."""
-    namespace = _namespace(device)
-
-    def real(x: Any, /) -> Array:
-        return namespace.asarray(x, dtype=namespace.float64, device=device)
-
-    def run(case: str, bounds: tuple[float, float] | None, sign: int, /) -> None:
-        fixed = int(bounds is not None)
-        centers = real([[0, 0], [-3.2, 0], [3.2, 0]] if fixed else [[-2.5, 0], [2.5, 0]])
-        target = None if fixed else real([[0.5, 2.5]])
-        k, alpha = real(1 if fixed else 4), real(1)
-        direction = real([1, 0])
-        incident = plane_wave(k, direction)
-        incident_grad = plane_wave_grad(k, direction)
-
-        def objective(
-            order: int, /
-        ) -> Callable[[NystromInterpolant, Shape], tuple[Array, list[FieldTerm]]]:
-            angles = None
-            if bounds is not None:
-                start, stop = bounds
-                indices = namespace.arange(2 * order - 1, dtype=k.dtype, device=device)
-                angles = start + (stop - start) * (
-                    indices + (0 if stop - start == tau else 0.5)
-                ) / len(indices)
-
-            def evaluate(
-                density: NystromInterpolant, shape: Shape, /
-            ) -> tuple[Array, list[FieldTerm]]:
-                return field_objective(
-                    density,
-                    shape=shape,
-                    target=target,
-                    weight_target=sign,
-                    far_angles=angles,
-                    incident_field=incident,
-                    k=k,
-                    alpha=alpha,
-                    eta=k,
-                    n_quad=order,
-                )
-
-            return evaluate
-
-        reference = objective(n_reference)
-        constraints = FourierGeometryConstraints(
-            design_disk_radius=2.5,
-            minimum_clearance=0.25,
-            minimum_chord_ratio=0.3,
-            scalar_profile_lower_bound=0.2,
-            scalar_profile_upper_bound=2,
-        )
-        options = FourierOptimizationOptions(
-            subdivision_certificate=SubdivisionCertificateOptions(
-                max_subdivision_boxes=32_768,
-                max_subdivision_depth=48,
-                roundoff_guard_factor=64,
-            ),
-            max_line_search_backtracks=28,
-            max_constraint_projection_iterations=12,
-            gradient_norm_tolerance=1e-12,
-            parameter_step_tolerance=1e-10,
-            projection_solver_tolerance=1e-13,
-            linearized_constraint_margin=1e-5,
-            armijo_decrease_factor=1e-4,
-            shape_derivative_batch_size=4,
-        )
-        for family in ShapeFamily:
-            start = perf_counter()
-            coeffs, history, solves = optimize_fourier_shapes(
-                centers,
-                family=family,
-                objective=objective(n),
-                incident_field=incident,
-                incident_gradient=incident_grad,
-                k=k,
-                alpha=alpha,
-                eta=k,
-                n_solve=n,
-                n_quad=n,
-                n_modes=n_modes,
-                n_steps=n_steps,
-                alpha_reg=0.1,
-                k_reg=3,
-                target_points=target,
-                constraints=constraints,
-                options=options,
-                n_fixed=fixed,
-            )
-            seconds = perf_counter() - start
-            shape = FourierShape(coeffs)
-            density = scattering_dirichlet(
-                k=k, shape=shape, incident_field=incident, alpha=alpha, eta=k, n=n_reference
-            )
-            print(
-                json.dumps({
-                    "case": case,
-                    "family": family,
-                    "n": n,
-                    "n_modes": n_modes,
-                    "n_reference": n_reference,
-                    "n_steps": n_steps,
-                    "device": str(device),
-                    "centers": namespace.asarray(centers, device="cpu").tolist(),
-                    "target": None
-                    if target is None
-                    else namespace.asarray(target, device="cpu").tolist(),
-                    "bounds": bounds,
-                    "intensity_history": [sign * loss for loss in history],
-                    "reference_intensity": sign * float(reference(density, shape)[0]),
-                    "forward_solves": solves,
-                    "seconds": seconds,
-                    "coefficients": namespace.asarray(coeffs, device="cpu").tolist(),
-                }),
-                flush=True,
-            )
-
-    run("point-min", None, 1)
-    run("point-max", None, -1)
-    run("full", (0, tau), 1)
-    run("sector", (-pi / 4, pi / 4), 1)
 
 
 @app.command()

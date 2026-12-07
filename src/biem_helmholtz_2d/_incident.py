@@ -92,3 +92,24 @@ def plane_wave_grad(k: Array, direction: Array, /) -> Callable[[Array], Array]:
         return 1j * k[..., None] * d_hat * pw[..., None]
 
     return _pwg
+
+
+def plane_wave_hessian(k: Array, direction: Array, /) -> Callable[[Array], Array]:
+    r"""
+    Return the Hessian of the plane wave $e^{i k \hat{d} \cdot x}$.
+
+    $$
+    \nabla_x^2 e^{i k \hat{d} \cdot x}
+    = -k^2 (\hat{d} \otimes \hat{d})\, e^{i k \hat{d} \cdot x}
+    $$
+    """
+    xp = array_namespace(k, direction)
+    d_hat = direction / xp.linalg.vector_norm(direction, axis=-1, keepdims=True)
+    outer = d_hat[..., :, None] * d_hat[..., None, :]
+
+    def _pwh(x: Array) -> Array:
+        xp = array_namespace(k, x, direction)
+        pw = xp.exp(1j * k * xp.sum(d_hat * x, axis=-1))
+        return -(k**2)[..., None, None] * outer * pw[..., None, None]
+
+    return _pwh

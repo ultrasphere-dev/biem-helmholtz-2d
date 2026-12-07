@@ -180,6 +180,7 @@ def plot_near_field_prepare(
     isin_shape_n_quad: int = 500,
     n_plot: int = 100,
     isin_shape_tol: float = 1e-5,
+    field_evaluator: Callable[[Array], Array] | None = None,
 ) -> FieldData:
     r"""
     Precompute near-field data on a grid for plotting.
@@ -214,6 +215,8 @@ def plot_near_field_prepare(
         Number of grid points per axis.
     isin_shape_tol : float
         Winding-number threshold for the inside-shape test, with a minimum of 0.5.
+    field_evaluator : Callable[[Array], Array] or None
+        Optional scattered-field evaluator overriding :func:`near_field`.
 
     Returns
     -------
@@ -231,13 +234,12 @@ def plot_near_field_prepare(
     y = xp.linspace(ylim[0], ylim[1], n_plot, device=device, dtype=dtype)
     x, y = xp.broadcast_arrays(x[:, None], y[None, :])
     xy = xp.stack([x, y], axis=-1)
-    uscat = xp.concat(
-        [
-            near_field(density, xy[i : i + 8], n=n, shape=shape, k=k, alpha=alpha, eta=eta)
-            for i in range(0, n_plot, 8)
-        ],
-        axis=0,
+    evaluator = (
+        field_evaluator
+        if field_evaluator is not None
+        else lambda pts: near_field(density, pts, n=n, shape=shape, k=k, alpha=alpha, eta=eta)
     )
+    uscat = xp.concat([evaluator(xy[i : i + 8]) for i in range(0, n_plot, 8)], axis=0)
     batch_ndim = uscat.ndim - (xy.ndim - 1)
     uin = incident_field(xy[(...,) + (None,) * batch_ndim + (slice(None),)])
     uin = xp.broadcast_to(uin, uscat.shape)

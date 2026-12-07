@@ -111,6 +111,44 @@ def kernel(
     ) - 1j * eta * slp_kernel(point, shape_x=shape_x, shape_dx=shape_dx, k=k)
 
 
+def dlpa_kernel(
+    point: Array,
+    /,
+    *,
+    point_dx: Array,
+    shape_x: Array,
+    shape_dx: Array,
+    k: Array,
+) -> Array:
+    r"""Off-diagonal normal derivative of the single-layer kernel at ``point``."""
+    xp = array_namespace(point, point_dx, shape_x, shape_dx, k)
+    ratio = xp.linalg.vector_norm(shape_dx, axis=-1) / xp.linalg.vector_norm(point_dx, axis=-1)
+    return ratio * dlp_kernel(shape_x, shape_x=point, shape_dx=point_dx, k=k)
+
+
+def tlp_kernel(
+    point: Array,
+    /,
+    *,
+    point_dx: Array,
+    shape_x: Array,
+    shape_dx: Array,
+    k: Array,
+) -> Array:
+    r"""Off-diagonal normal derivative of the double-layer kernel at ``point``."""
+    xp = array_namespace(point, point_dx, shape_x, shape_dx, k)
+    diff = point - shape_x
+    r = xp.linalg.vector_norm(diff, axis=-1)
+    jac_x = xp.linalg.vector_norm(point_dx, axis=-1)
+    n_x = xp.stack([point_dx[..., 1], -point_dx[..., 0]], axis=-1)
+    n_y = xp.stack([shape_dx[..., 1], -shape_dx[..., 0]], axis=-1)
+    h1 = scipy_hankel1(1, k * r)
+    h2 = scipy_hankel1(2, k * r)
+    term1 = (k * h1 / r) * xp.sum(n_x * n_y, axis=-1)
+    term2 = (k**2 * h2 / r**2) * xp.sum(n_x * diff, axis=-1) * xp.sum(n_y * diff, axis=-1)
+    return (1j / (4 * jac_x)) * (term1 - term2)
+
+
 def potential(
     x: Array,
     func: Array,

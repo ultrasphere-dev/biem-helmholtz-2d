@@ -84,6 +84,55 @@
   )
   $
 ] <bie-original>
+#theorem[Indirect transmission BIE @kress_transmission_1978][
+  Let $(Omega_a)_(a in I)$ be bounded open sets satisfying $forall a, b in I, a != b. overline(Omega_a) inter overline(Omega_b) = emptyset$ with connected $C^2$ boundaries $(Gamma_a)_(a in I)$.
+  Let $Omega := union_(a in I) Omega_a$, $Gamma := union_(a in I) Gamma_a$, $k_0 > 0$, and $k_(1,a), lambda_a > 0$ for each $a in I$.
+  Consider the transmission problem for $u_0 in C^2(outomega) inter C^1(RR^2 without Omega)$ and $u_(1,a) in C^2(Omega_a) inter C^1(overline(Omega_a))$:
+  $
+  cases(
+    (laplacian + k_0^2) u_0 = 0 &quad "in" outomega,
+    (laplacian + k_(1,a)^2) u_(1,a) = 0 &quad "in" Omega_a quad (a in I),
+    u_0^+ - u_(1,a)^- = -uin &quad "on" Gamma_a quad (a in I),
+    pdv(u_0^+, n) - lambda_a pdv(u_(1,a)^-, n) = -pdv(uin, n) &quad "on" Gamma_a quad (a in I),
+    "SRC" &quad "on" SS^1.
+  )
+  $
+  With the indirect layer-potential ansatz
+  $
+    u_0 = sum_(b in I) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b),
+    quad
+    u_(1,a) = 1/lambda_a (dlo_(k_(1,a), Gamma_a) phi_a + slo_(k_(1,a), Gamma_a) psi_a),
+  $
+  the densities $(phi_a, psi_a)_(a in I) in C(Gamma)^2$ uniquely solve the second-kind system
+  $
+  cases(
+    (1 + lambda_a^(-1))/2 phi_a
+      + (dlpo_(k_0, Gamma_a) - 1/lambda_a dlpo_(k_(1,a), Gamma_a)) phi_a
+      + (slpo_(k_0, Gamma_a) - 1/lambda_a slpo_(k_(1,a), Gamma_a)) psi_a
+      + sum_(b != a) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b) = -uin,
+    (tlpo_(k_0, Gamma_a) - tlpo_(k_(1,a), Gamma_a)) phi_a
+      - psi_a
+      + (dlpao_(k_0, Gamma_a) - dlpao_(k_(1,a), Gamma_a)) psi_a
+      + sum_(b != a) pdv(, n_a)(dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b) = -pdv(uin, n_a)
+  )
+  $
+  on each $Gamma_a$ ($a in I$), with no spurious eigenvalues for any $k_0, k_(1,a), lambda_a > 0$.
+] <bie-transmission>
+#proof[
+  The jump relations of single- and double-layer potentials across $Gamma_a$ give the stated system; the cross-body potentials from $b != a$ are smooth across $Gamma_a$.
+  Suppose $uin = 0$. Uniqueness of the physical transmission problem gives $u_0 = 0$ in $outomega$ and $u_(1,a) = 0$ in $Omega_a$.
+  Define the complementary fields $v_(1,a) := sum_(b in I) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b)$ in $Omega_a$ and $v_(0,a) := 1/lambda_a (dlo_(k_(1,a), Gamma_a) phi_a + slo_(k_(1,a), Gamma_a) psi_a)$ in $RR^2 without overline(Omega_a)$.
+  By the jump relations across $Gamma_a$, $v_(1,a)^- = -phi_a$, $pdv(v_(1,a)^-, n) = psi_a$, $v_(0,a)^+ = phi_a / lambda_a$, and $pdv(v_(0,a)^+, n) = -psi_a / lambda_a$.
+  Since $v_(1,a)$ solves $(laplacian + k_0^2) v_(1,a) = 0$ in $Omega_a$ with real $k_0$, Green's first identity yields
+  $
+    Im integral_(Gamma_a) overline(v_(0,a)^+) pdv(v_(0,a)^+, n) dd(s)
+      = 1/lambda_a^2 Im integral_(Gamma_a) overline(v_(1,a)^-) pdv(v_(1,a)^-, n) dd(s)
+      = 0.
+  $
+  Rellich's lemma in $RR^2 without overline(Omega_a)$ implies $v_(0,a) = 0$, hence $phi_a = 0$ and $psi_a = 0$ for all $a in I$.
+  Since $tlpo_(k_0, Gamma_a) - tlpo_(k_(1,a), Gamma_a)$ is weakly singular, the operator is a compact perturbation of an invertible diagonal operator, and existence follows by the Riesz--Fredholm alternative.
+]
+
 #definition[
   Let $c2pi^k (KK) := C^k (RR \/ 2 pi, KK)$.
   Let $B := {(x_1, x_2) in c2pi^2 times c2pi^2 | forall t in [0, 2 pi). abs(x'(t)) != 0 and "counterclockwise" and "does not intersect itself"}$.
@@ -160,6 +209,35 @@ In this chapter, the subscript $x$ for layer potentials and their kernels and ot
                            & := ((x'_2(tau), -x'_1(tau)) dot (x(t) - x(tau)))/(abs(x(t) - x(tau))^2) \
                            & ->_(tau -> t) (x''_1(t) x'_2(t) - x''_2(t) x'_1(t)) / (2 abs(x'(t))^2) \
   $
+]
+#theorem[Kernels of $dlpa_Gamma$ and $tlp_(k_0, Gamma) - tlp_(k_1, Gamma)$][
+  Let $D'_k$ be the kernel of $dlpa_(k, Gamma)$ and $T_k$ the kernel of $tlp_(k, Gamma)$. Then
+  $
+    D'_k (t, tau) = (abs(x'(tau)))/(abs(x'(t))) D_k (tau, t),
+  $
+  and for $k_0, k_1 > 0$, the difference $T_(k_0) - T_(k_1)$ is weakly singular:
+  $
+    T_(k_0) (t, tau) - T_(k_1) (t, tau)
+      = i/(4 abs(x'(t))) (
+          (k_0^2 F_1 (k_0 dxa(t, tau)) - k_1^2 F_1 (k_1 dxa(t, tau))) (n^*(t) dot n^*(tau))
+          + (ht1_2 (k_0 dxa(t, tau)) - ht1_2 (k_1 dxa(t, tau))) ntaudotdxdxa2 (tau, t) ntaudotdxdxa2 (t, tau)
+        ),
+  $
+  where $F_1 (z) := (ht1_1 (z) + (2 i)/pi) / z^2$ splits into $F_1 (k dxa) = F_1^((1)) (k dxa) log(4 sin^2((tau - t)/2)) + F_1^((2)) (k dxa)$ with
+  $
+    F_1^((1)) (z) = i/pi (J_1(z))/z ->_(z -> 0) i/(2 pi),
+    quad
+    F_1^((2)) (k dxa(t, tau)) ->_(tau -> t) 1/2 + i/pi (log((k abs(x'(t)))/2) + C - 1/2),
+  $
+  and $C$ is the Euler--Mascheroni constant.
+]
+#proof[
+  Since $G(x, y) = G(y, x)$, $n(t) dot grad_x G(x(t), x(tau)) abs(x'(tau)) = (abs(x'(tau))/abs(x'(t))) n^*(t) dot grad_y G(x(tau), x(t)) = (abs(x'(tau))/abs(x'(t))) D_k (tau, t)$.
+  For $T_k$, differentiating $grad_y G_k(x, y) = (i k)/4 (hk1_1(k r)/r)(x - y)$ along $n(t)$ using $dv(, z)(z^(-1) hk1_1(z)) = -z^(-1) hk1_2(z)$ and $n^*(t) dot dx(t, tau) / dxa(t, tau)^2 = -ntaudotdxdxa2 (tau, t)$ gives
+  $
+    T_k (t, tau) = i/(4 abs(x'(t))) ((ht1_1(k dxa))/(dxa^2) (n^*(t) dot n^*(tau)) + ht1_2(k dxa) ntaudotdxdxa2 (tau, t) ntaudotdxdxa2 (t, tau)).
+  $
+  In $T_(k_0) - T_(k_1)$, the $k$-independent leading term $-(2 i)/pi$ of $ht1_1(k dxa)$ cancels, leaving $k_0^2 F_1(k_0 dxa) - k_1^2 F_1(k_1 dxa)$. The diagonal limit of $F_1^((2))$ follows from the small-argument expansion of $Y_1$.
 ]
 #theorem[Circle case][
   $forall m in ZZ.$
@@ -280,6 +358,18 @@ Shape derivatives of $slp$ and $dlp$ may be expressed by $ht1 (f(z)), dxapdxa$ a
   Since $f'(r) = - k hk1_2 (k r) / r$ (from $dv(, z) z^(-1) hk1_1 (z) = - z^(-1) hk1_2 (z)$), substituting gives the result.
 ]
 
+
+#theorem[Shape derivative of $dlpa_Gamma$ and $tlp_(k_0, Gamma) - tlp_(k_1, Gamma)$][
+  By the product rule,
+  $
+    (D'_k)'[h](t, tau)
+      = (abs(x'(tau)))/(abs(x'(t))) (
+          D_k'[h](tau, t)
+          + ((x'(tau) dot h'(tau))/abs(x'(tau))^2 - (x'(t) dot h'(t))/abs(x'(t))^2) D_k (tau, t)
+        ).
+  $
+  For $(T_(k_0) - T_(k_1))'[h](t, tau)$, using $z F'_1(z) = -F_2(z) := -(ht1_2(z) + (4 i)/pi)/z^2$ (with $F_2^((1))(0) = 0$ and $F_2^((2))(0) = -i/pi$), $dv(, z) ht1_2(z) = z ht1_1(z)$, and $ntaudotdxdxa2'[h](t, tau) = D_4(t, tau) - 2 ntaudotdxdxa2(t, tau) dxapdxa(t, tau)$, every term remains weakly singular and requires only Bessel functions of orders $0, 1, 2$.
+]
 
 #let slfar = $op("sl")^infinity$
 #let dlfar = $op("dl")^infinity$
@@ -605,8 +695,57 @@ $
     Therefore, if $r'_m > 0, mu_m = 0$ and thus $r'_m = r_m - lambda$. Otherwise, $0 <= mu_m = lambda - r_m$. Thus, $r'_m = max(0, r_m - lambda)$. Therefore, $(a'_m, b'_m) = r'_m/r_m (a_m, b_m) = cases((1 - lambda/r_m)(a_m, b_m) &quad r_m > lambda, (0, 0) &quad r_m <= lambda)$.
 ]
 
-Projected gradient descent is applied. The coefficient of $1$ is set to $1$, fixing the mean radius, not the area. For multiple scatterers, the centers $(c_a)_(a in I)$ are fixed with $abs(c_a - c_b) > 4$ whenever $a != b$. Since $r(t) <= 2$, their closures are disjoint. However, $C$ permits $r(t) = 0$ at equality, so it does not guarantee that the boundary parametrization is regular.
+#definition[Convex per-body feasible set][
+  Let $0 < r_"min" <= R_"max"$ and $S(p) := sum_(m = 1)^(N - 1) sqrt(a_m^2 + b_m^2)$ for $p := ((a_m, b_m))_(m = 1)^(N - 1) in RR^(2 N - 2)$.
+  Define the convex compact set
+  $
+    cal(F) := {(a_0, p) in RR times RR^(2 N - 2) | a_0 - S(p) >= r_"min" and a_0 + S(p) <= R_"max"}.
+  $
+  Any $(a_0, p) in cal(F)$ satisfies $r(t) >= r_"min" > 0$ and $abs(x'(t)) >= r_"min" > 0$ for all $t$, guaranteeing a regular, non-self-intersecting star-shaped boundary contained in $overline(B)(c, R)$ with $R := a_0 + S(p) <= R_"max"$.
+]
 
-To retain Hilbertian regularization at an active constraint, the projected descent step uses the same metric as the Riesz gradient. With $w_m := (1 + alpha m^2)^k$, the metric projection minimizes $sum_m w_m ((a_m-a'_m)^2 + (b_m-b'_m)^2)$ over $C$. Its projected radii are $r'_m = max(r_m - lambda / w_m, 0)$, with $lambda >= 0$ chosen so that $sum_m r'_m = 1$ when the input is outside $C$. When all $w_m = 1$, this is the Euclidean projection in @projection-existence.
+#theorem[Exact $W$-metric projection onto $cal(F)$][
+  Let $w_0 > 0$ and $w_m := (1 + alpha m^2)^k > 0$ ($m = 1, ..., N - 1$).
+  Given $(hat(a)_0, hat(p)) in RR times RR^(2 N - 2)$, the unique minimizer $(a_0^*, p^*) = argmin_((a_0, p) in cal(F)) (w_0 (a_0 - hat(a)_0)^2 + sum_(m = 1)^(N - 1) w_m abs(p_m - hat(p)_m)^2)$ satisfies:
+  + If $(hat(a)_0, hat(p)) in cal(F)$, then $(a_0^*, p^*) = (hat(a)_0, hat(p))$.
+  + Otherwise, let $hat(r)_m := abs(hat(p)_m)$, $S_"hi" := min(sum_(m = 1)^(N - 1) hat(r)_m, (R_"max" - r_"min") / 2)$, and let $lambda(S) >= 0$ be the unique multiplier with $sum_(m = 1)^(N - 1) max(hat(r)_m - lambda(S) / w_m, 0) = S$ (with $lambda(0) := max_m w_m hat(r)_m$).
+    The scalar function
+    $
+      g'(S) := 2 w_0 (max(0, r_"min" + S - hat(a)_0) + max(0, hat(a)_0 - R_"max" + S)) - 2 lambda(S)
+    $
+    is continuous and strictly increasing on $[0, S_"hi"]$, so its minimizer $S^* in [0, S_"hi"]$ is uniquely determined by $g'(S^*) = 0$ (or the boundary endpoints).
+    Then $a_0^* = op("clip")(hat(a)_0, r_"min" + S^*, R_"max" - S^*)$ and $p_m^* = max(hat(r)_m - lambda(S^*) / w_m, 0) / hat(r)_m hat(p)_m$ (or $0$ if $hat(r)_m = 0$).
+] <diamond-projection>
+#proof[
+  For fixed $S in [0, S_"hi"]$, minimizing over $a_0 in [r_"min" + S, R_"max" - S]$ uniquely gives $a_0^*(S) = op("clip")(hat(a)_0, r_"min" + S, R_"max" - S)$ with derivative $2 w_0 (max(0, r_"min" + S - hat(a)_0) + max(0, hat(a)_0 - R_"max" + S))$.
+  Minimizing $sum_m w_m abs(p_m - hat(p)_m)^2$ over $S(p) <= S$ gives the weighted projection of @projection-existence with multiplier $lambda(S)$ and envelope derivative $-2 lambda(S)$.
+  Summing the two strictly convex reduced objectives yields the stated monotone optimality condition $g'(S) = 0$.
+]
+
+#definition[Localized logarithmic clearance barrier][
+  For movable centers $(c_a)_(a in I) subset RR^2$, smooth bounding radii
+  $
+    tilde(R)_a := a_(a,0) + sum_(m = 1)^(N - 1) sqrt(a_(a,m)^2 + b_(a,m)^2 + epsilon^2) >= R_a quad (epsilon > 0),
+  $
+  minimum clearance $d_"min" >= 0$, buffer width $d_"buf" > 0$, and barrier weight $mu > 0$, define
+  $
+    phi(g) := cases(
+      0 &quad g >= d_"buf",
+      mu (- log(g / d_"buf") + g / d_"buf" - 1) &quad 0 < g < d_"buf",
+      +infinity &quad g <= 0,
+    )
+  $
+  and the clearance barrier
+  $
+    J_"clear"(x) := sum_(a < b) phi(abs(c_a - c_b) - tilde(R)_a - tilde(R)_b - d_"min")
+      + sum_(a in I) sum_(j = 1)^P phi(abs(c_a - p_j) - tilde(R)_a - d_"min").
+  $
+]
+
+#remark[
+  Since $phi(d_"buf") = phi'(d_"buf") = 0$, $J_"clear"$ is $C^1$ on the strictly non-overlapping open set and vanishes identically whenever all clearances exceed $d_"buf"$.
+  Minimizing $F := J + J_"clear"$ by projected gradient descent over the convex product set $cal(F)^I times (RR^2)^I$ (applying @diamond-projection on each $(a_(a,0), p_a)$ and the identity on each $c_a$) preserves the convex variational inequality $grad F(x) dot (P^W(x - s d) - x) <= 0$ for every step size $s > 0$, while $phi(g) -> +infinity$ as $g -> 0^+$ guarantees strictly non-overlapping scatterers and target clearance under Armijo line search.
+  Setting $c_a$ fixed, $a_(a,0) = 1$, $r_"min" = 0$, and $mu = 0$ recovers the fixed-radius unit ball $C$ in @projection-existence.
+]
 
 #bibliography("main.bib")

@@ -1,0 +1,23 @@
+{
+  "name": "r12_2r_k25",
+  "n_bodies": 12,
+  "two_ring": true,
+  "free_radius": true,
+  "k0": 2.5,
+  "k1": 5.0,
+  "lam": 1.0,
+  "weight_target": 1.0,
+  "steps_completed": 250,
+  "opt_elapsed_s": 296.9,
+  "disk_red_pct": 92.68484135741191,
+  "sigma_cloak_only": 1.4198406959731813,
+  "bare_median": 4.59429634285508,
+  "cloaked_median": 1.582493027457884,
+  "blind_red_median_pct": 62.828340285914486,
+  "blind_red_p10_pct": 49.69201914822564,
+  "blind_red_p90_pct": 67.02808008379733,
+  "blind_red_min_pct": 34.14899430051622,
+  "blind_red_max_pct": 68.30378139583358,
+  "median_obj_bare": 4.363424086205726,
+  "median_obj_cloaked": 1.6165719732005055
+}

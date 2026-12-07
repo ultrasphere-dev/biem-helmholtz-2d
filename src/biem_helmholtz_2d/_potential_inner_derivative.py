@@ -5,6 +5,7 @@ from typing import Literal
 from array_api._2024_12 import Array
 from array_api_compat import array_namespace
 
+from ._potential_inner import dlp_kernel, tlp_kernel
 from ._scipy_wrapper import scipy_hankel1
 
 
@@ -164,6 +165,80 @@ def kernel(
     ) - 1j * eta * slp_shape_derivative_kernel(
         point, shape_x=shape_x, shape_dx=shape_dx, h=h, dh=dh, k=k
     )
+
+
+def dlpa_shape_derivative_kernel(
+    point: Array,
+    /,
+    *,
+    point_dx: Array,
+    point_h: Array,
+    point_dh: Array,
+    shape_x: Array,
+    shape_dx: Array,
+    h: Array,
+    dh: Array,
+    k: Array,
+) -> Array:
+    r"""Shape derivative of the off-diagonal normal derivative of the single-layer kernel."""
+    xp = array_namespace(point, point_dx, point_h, point_dh, shape_x, shape_dx, h, dh, k)
+    jac_x2 = xp.sum(point_dx**2, axis=-1)
+    jac_y2 = xp.sum(shape_dx**2, axis=-1)
+    ratio = xp.sqrt(jac_y2 / jac_x2)
+    factor = xp.sum(shape_dx * dh, axis=-1) / jac_y2 - xp.sum(point_dx * point_dh, axis=-1) / jac_x2
+    d_val = dlp_kernel(shape_x, shape_x=point, shape_dx=point_dx, k=k)
+    d_der = dlp_shape_derivative_kernel(
+        shape_x, shape_x=point, shape_dx=point_dx, h=point_h - h, dh=point_dh, k=k
+    )
+    return ratio * (d_der + factor * d_val)
+
+
+def tlp_shape_derivative_kernel(
+    point: Array,
+    /,
+    *,
+    point_dx: Array,
+    point_h: Array,
+    point_dh: Array,
+    shape_x: Array,
+    shape_dx: Array,
+    h: Array,
+    dh: Array,
+    k: Array,
+) -> Array:
+    r"""Shape derivative of the off-diagonal normal derivative of the double-layer kernel."""
+    xp = array_namespace(point, point_dx, point_h, point_dh, shape_x, shape_dx, h, dh, k)
+    diff = point - shape_x
+    diff_h = point_h - h
+    r = xp.linalg.vector_norm(diff, axis=-1)
+    dr = xp.sum(diff * diff_h, axis=-1) / r
+    jac_x2 = xp.sum(point_dx**2, axis=-1)
+    jac_x = xp.sqrt(jac_x2)
+    n_x = xp.stack([point_dx[..., 1], -point_dx[..., 0]], axis=-1)
+    n_y = xp.stack([shape_dx[..., 1], -shape_dx[..., 0]], axis=-1)
+    nh_x = xp.stack([point_dh[..., 1], -point_dh[..., 0]], axis=-1)
+    nh_y = xp.stack([dh[..., 1], -dh[..., 0]], axis=-1)
+
+    n_dot = xp.sum(n_x * n_y, axis=-1)
+    n_dot_h = xp.sum(nh_x * n_y + n_x * nh_y, axis=-1)
+    nx_diff = xp.sum(n_x * diff, axis=-1)
+    ny_diff = xp.sum(n_y * diff, axis=-1)
+    nx_diff_h = xp.sum(nh_x * diff + n_x * diff_h, axis=-1)
+    ny_diff_h = xp.sum(nh_y * diff + n_y * diff_h, axis=-1)
+
+    h1 = scipy_hankel1(1, k * r)
+    h2 = scipy_hankel1(2, k * r)
+    g1 = k * h1 / r
+    g1_dr = -(k**2) * h2 / r
+    g2 = k**2 * h2 / r**2
+    g2_dr = k**3 * h1 / r**2 - 4 * k**2 * h2 / r**3
+
+    base = tlp_kernel(point, point_dx=point_dx, shape_x=shape_x, shape_dx=shape_dx, k=k)
+    jac_factor = -xp.sum(point_dx * point_dh, axis=-1) / jac_x2
+    inner = (g1_dr * dr * n_dot + g1 * n_dot_h) - (
+        g2_dr * dr * nx_diff * ny_diff + g2 * (nx_diff_h * ny_diff + nx_diff * ny_diff_h)
+    )
+    return jac_factor * base + (1j / (4 * jac_x)) * inner
 
 
 def potential_shape_derivative(
