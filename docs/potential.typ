@@ -86,51 +86,49 @@
 ] <bie-original>
 #theorem[Indirect transmission BIE @kress_transmission_1978][
   Let $(Omega_a)_(a in I)$ be bounded open sets satisfying $forall a, b in I, a != b. overline(Omega_a) inter overline(Omega_b) = emptyset$ with connected $C^2$ boundaries $(Gamma_a)_(a in I)$.
-  Let $Omega := union_(a in I) Omega_a$, $Gamma := union_(a in I) Gamma_a$, $k_0 > 0$, and $k_(1,a), lambda_a > 0$ for each $a in I$.
-  Consider the transmission problem for $u_0 in C^2(outomega) inter C^1(RR^2 without Omega)$ and $u_(1,a) in C^2(Omega_a) inter C^1(overline(Omega_a))$:
+  Let $Omega := union_(a in I) Omega_a$, $Gamma := union_(a in I) Gamma_a$, and $k_0, k_1, lambda > 0$.
+  Consider the transmission problem for $u_0 in C^2(outomega) inter C^1(RR^2 without Omega)$ and $u_1 in C^2(Omega) inter C^1(overline(Omega))$:
   $
   cases(
     (laplacian + k_0^2) u_0 = 0 &quad "in" outomega,
-    (laplacian + k_(1,a)^2) u_(1,a) = 0 &quad "in" Omega_a quad (a in I),
-    u_0^+ - u_(1,a)^- = -uin &quad "on" Gamma_a quad (a in I),
-    pdv(u_0^+, n) - lambda_a pdv(u_(1,a)^-, n) = -pdv(uin, n) &quad "on" Gamma_a quad (a in I),
+    (laplacian + k_1^2) u_1 = 0 &quad "in" Omega,
+    u_0^+ - u_1^- = -uin &quad "on" Gamma,
+    pdv(u_0^+, n) - lambda pdv(u_1^-, n) = -pdv(uin, n) &quad "on" Gamma,
     "SRC" &quad "on" SS^1.
   )
   $
   With the indirect layer-potential ansatz
   $
-    u_0 = sum_(b in I) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b),
+    u_0 = dlo_(k_0, Gamma) phi + slo_(k_0, Gamma) psi quad ("in" outomega),
     quad
-    u_(1,a) = 1/lambda_a (dlo_(k_(1,a), Gamma_a) phi_a + slo_(k_(1,a), Gamma_a) psi_a),
+    u_1 = 1/lambda (dlo_(k_1, Gamma_a) phi + slo_(k_1, Gamma_a) psi) quad ("in" Omega_a, a in I),
   $
-  the densities $(phi_a, psi_a)_(a in I) in C(Gamma)^2$ uniquely solve the second-kind system
+  the densities $(phi, psi) in C(Gamma)^2$ uniquely solve the second-kind system
   $
   cases(
-    (1 + lambda_a^(-1))/2 phi_a
-      + (dlpo_(k_0, Gamma_a) - 1/lambda_a dlpo_(k_(1,a), Gamma_a)) phi_a
-      + (slpo_(k_0, Gamma_a) - 1/lambda_a slpo_(k_(1,a), Gamma_a)) psi_a
-      + sum_(b != a) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b) = -uin,
-    (tlpo_(k_0, Gamma_a) - tlpo_(k_(1,a), Gamma_a)) phi_a
-      - psi_a
-      + (dlpao_(k_0, Gamma_a) - dlpao_(k_(1,a), Gamma_a)) psi_a
-      + sum_(b != a) pdv(, n_a)(dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b) = -pdv(uin, n_a)
+    (1 + lambda^(-1))/2 phi
+      + (dlpo_(k_0, Gamma) - 1/lambda dlpo_(k_1, Gamma_a)) phi
+      + (slpo_(k_0, Gamma) - 1/lambda slpo_(k_1, Gamma_a)) psi = -uin,
+    (tlpo_(k_0, Gamma) - tlpo_(k_1, Gamma_a)) phi
+      - psi
+      + (dlpao_(k_0, Gamma) - dlpao_(k_1, Gamma_a)) psi = -pdv(uin, n)
   )
   $
-  on each $Gamma_a$ ($a in I$), with no spurious eigenvalues for any $k_0, k_(1,a), lambda_a > 0$.
+  on each $Gamma_a$ ($a in I$), with no spurious eigenvalues for any $k_0, k_1, lambda > 0$.
 ] <bie-transmission>
 #proof[
-  The jump relations of single- and double-layer potentials across $Gamma_a$ give the stated system; the cross-body potentials from $b != a$ are smooth across $Gamma_a$.
-  Suppose $uin = 0$. Uniqueness of the physical transmission problem gives $u_0 = 0$ in $outomega$ and $u_(1,a) = 0$ in $Omega_a$.
-  Define the complementary fields $v_(1,a) := sum_(b in I) (dlo_(k_0, Gamma_b) phi_b + slo_(k_0, Gamma_b) psi_b)$ in $Omega_a$ and $v_(0,a) := 1/lambda_a (dlo_(k_(1,a), Gamma_a) phi_a + slo_(k_(1,a), Gamma_a) psi_a)$ in $RR^2 without overline(Omega_a)$.
-  By the jump relations across $Gamma_a$, $v_(1,a)^- = -phi_a$, $pdv(v_(1,a)^-, n) = psi_a$, $v_(0,a)^+ = phi_a / lambda_a$, and $pdv(v_(0,a)^+, n) = -psi_a / lambda_a$.
-  Since $v_(1,a)$ solves $(laplacian + k_0^2) v_(1,a) = 0$ in $Omega_a$ with real $k_0$, Green's first identity yields
+  The jump relations of single- and double-layer potentials across each $Gamma_a$ give the stated system, since potentials supported on $Gamma_b$ ($b != a$) are smooth across $Gamma_a$.
+  Suppose $uin = 0$. Uniqueness of the physical transmission problem gives $u_0 = 0$ in $outomega$ and $u_1 = 0$ in $Omega$.
+  Define the complementary fields $v_1 := dlo_(k_0, Gamma) phi + slo_(k_0, Gamma) psi$ in $Omega$ and $v_(0,a) := 1/lambda (dlo_(k_1, Gamma_a) phi + slo_(k_1, Gamma_a) psi)$ in $RR^2 without overline(Omega_a)$.
+  By the jump relations across $Gamma_a$, $v_1^- = -phi$, $pdv(v_1^-, n) = psi$, $v_(0,a)^+ = phi / lambda$, and $pdv(v_(0,a)^+, n) = -psi / lambda$.
+  Since $v_1$ solves $(laplacian + k_0^2) v_1 = 0$ in $Omega_a$ with real $k_0$, Green's first identity yields
   $
     Im integral_(Gamma_a) overline(v_(0,a)^+) pdv(v_(0,a)^+, n) dd(s)
-      = 1/lambda_a^2 Im integral_(Gamma_a) overline(v_(1,a)^-) pdv(v_(1,a)^-, n) dd(s)
+      = 1/lambda^2 Im integral_(Gamma_a) overline(v_1^-) pdv(v_1^-, n) dd(s)
       = 0.
   $
-  Rellich's lemma in $RR^2 without overline(Omega_a)$ implies $v_(0,a) = 0$, hence $phi_a = 0$ and $psi_a = 0$ for all $a in I$.
-  Since $tlpo_(k_0, Gamma_a) - tlpo_(k_(1,a), Gamma_a)$ is weakly singular, the operator is a compact perturbation of an invertible diagonal operator, and existence follows by the Riesz--Fredholm alternative.
+  Rellich's lemma in $RR^2 without overline(Omega_a)$ implies $v_(0,a) = 0$, hence $phi = 0$ and $psi = 0$ on $Gamma_a$ for all $a in I$.
+  Since $tlpo_(k_0, Gamma_a) - tlpo_(k_1, Gamma_a)$ is weakly singular and cross-body terms ($b != a$) are smooth, the operator is a compact perturbation of an invertible diagonal operator, and existence follows by the Riesz--Fredholm alternative.
 ]
 
 #definition[
