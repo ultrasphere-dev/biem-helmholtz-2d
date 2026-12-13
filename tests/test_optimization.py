@@ -70,8 +70,8 @@ def test_optimization(
     }
     for figure in figures:
         text = figure.read_text()
-        assert all(f"{n_modes} modes" in text for n_modes in (2, 3, 4))
-        assert all(f"alpha={alpha}" in text for alpha in ("0", "0.1"))
+        assert all(f"N={n_modes + 1}" in text for n_modes in (2, 3, 4))
+        assert all(f"= {alpha}" in text or f"={alpha}" in text for alpha in ("0", "0.1"))
     total_field = tmp_path / "optimized_total_field.svg"
     assert total_field.read_text().count("<image ") == 7
     existing = {figure: figure.read_bytes() for figure in figures if figure != total_field}
@@ -86,8 +86,7 @@ def test_optimization(
     coefficients = (tmp_path / "optimized_coefficients.svg").read_text()
     for body in range(n_scatterers):
         assert all(
-            f"Body {body + 1}: |{component} coefficient|" in coefficients
-            for component in ("cosine", "sine")
+            f"Body {body + 1}: $|{component}_m|$" in coefficients for component in ("a", "b")
         )
     assert all(
         (tmp_path / f"alpha_reg_{alpha}" / "old-plot.svg").read_text() == "preserve"

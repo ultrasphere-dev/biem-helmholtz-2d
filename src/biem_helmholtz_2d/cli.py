@@ -9,7 +9,12 @@ from cyclopts import App, Parameter
 from rich.logging import RichHandler
 
 from biem_helmholtz_2d.optimization._accuracy import example_accuracy, example_accuracy_plot
-from biem_helmholtz_2d.optimization._example import example_optimization, example_optimization_plot
+from biem_helmholtz_2d.optimization._example import (
+    evaluate_cloak,
+    example_optimization,
+    example_optimization_plot,
+    plot_eval_cloak,
+)
 
 try:
     import array_api_compat.torch as torch_xp
@@ -75,7 +80,7 @@ class Points(str):
 
 
 def _configuration(
-    objective: Literal["point", "cloaking"],
+    objective: Literal["point", "cloaking", "cloak16"],
     /,
     *,
     device: Device,
@@ -112,6 +117,33 @@ def _configuration(
             "n_solve": 200,
             "mode_counts": (5, 10, 20),
         }
+    elif objective == "cloak16":
+        n_targets = 48
+        i = namespace.arange(n_targets, dtype=namespace.float64, device=device)
+        radius = namespace.sqrt((i + 0.5) / n_targets)
+        angle = i * namespace.pi * (3 - 5**0.5)
+        ring_in = [
+            [2.3 * float(xp.cos(tau * j / 8)), 2.3 * float(xp.sin(tau * j / 8))] for j in range(8)
+        ]
+        ring_out = [
+            [3.45 * float(xp.cos(tau * (j + 0.5) / 8)), 3.45 * float(xp.sin(tau * (j + 0.5) / 8))]
+            for j in range(8)
+        ]
+        config = {
+            "centers": ring_in + ring_out,
+            "k": 2.5,
+            "alpha": 1,
+            "eta": 1,
+            "target": namespace.stack(
+                [radius * namespace.cos(angle), radius * namespace.sin(angle)], axis=-1
+            ),
+            "desired_total_field": 0,
+            "n_solve": 48,
+            "mode_counts": (5, 10, 15, 20),
+            "initial_radius": 0.38,
+            "r_min": 0.16,
+            "r_max": 1.4,
+        }
     else:
         raise ValueError(f"unknown objective: {objective}")
     config["centers"] = namespace.asarray(config["centers"], dtype=namespace.float64, device=device)
@@ -120,7 +152,7 @@ def _configuration(
         dtype=namespace.float64,
         device=device,
     )
-    if far_angles is None and objective == "cloaking":
+    if far_angles is None and objective in ("cloaking", "cloak16"):
         count = 2 * config["n_solve"] - 1
         far_angles = tuple(tau * i / count for i in range(count))
     config["far_angles"] = (
@@ -137,18 +169,23 @@ _DEFAULT_DEVICE = Device("cuda" if torch_xp is not None and torch_xp.cuda.is_ava
 @app.command()
 def optimize(
     *,
-    objective: Literal["point", "cloaking"] = "point",
+    objective: Literal["point", "cloaking", "cloak16"] = "point",
     target: Points | None = None,
     weight_target: float = 1.0,
     far_angles: tuple[float, ...] | None = None,
     device: Device = _DEFAULT_DEVICE,
     n_quad: int | None = None,
+    n_steps: int = 25,
+    alpha_regs: tuple[float, ...] | None = None,
+    mode_counts: tuple[int, ...] | None = None,
     move_centers: bool = False,
     free_radius: bool = False,
     k_interior: float | None = None,
     transmission_lambda: float = 1.0,
     barzilai_borwein: bool = False,
     lbfgs: bool = False,
+    save_near_field: bool = True,
+    out: pathlib.Path | None = None,
     verbose: bool = False,
 ) -> None:
     """
@@ -156,8 +193,8 @@ def optimize(
 
     Parameters
     ----------
-    objective : Literal["point", "cloaking"]
-        Point-field or combined point and far-field loss.
+    objective : Literal["point", "cloaking", "cloak16"]
+        Point-field, 4-body cloaking, or 16-body two-ring cloaking preset.
     target : Points or None
         Comma-separated coordinates x1,y1,x2,y2,...; defaults depend on the objective.
     weight_target : float
@@ -168,6 +205,12 @@ def optimize(
         Array device: cpu, cuda, or cuda:N.
     n_quad : int or None
         Integration parameter; defaults to the solve parameter.
+    n_steps : int
+        Number of optimization iterations per run.
+    alpha_regs : tuple[float, ...] or None
+        Sobolev regularization parameters to sweep.
+    mode_counts : tuple[int, ...] or None
+        Fourier mode counts ``N - 1`` to sweep; defaults depend on the objective.
     move_centers : bool
         Allow scatterer centers to move within disk-clearance bounds.
     free_radius : bool
@@ -180,22 +223,36 @@ def optimize(
         Use Barzilai-Borwein spectral step sizes with non-monotone line search.
     lbfgs : bool
         Use W-metric projected L-BFGS with Riesz fallback on active bounds.
+    save_near_field : bool
+        Save cloak-only near-field and shape JSONs at the final step.
+    out : pathlib.Path or None
+        Output study directory; defaults to ``optimization/<timestamp>``.
     verbose : bool
         Enable debug logging.
 
     """
-    path = pathlib.Path(f"optimization/{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    path = (
+        out
+        if out is not None
+        else pathlib.Path(f"optimization/{datetime.now().strftime('%Y%m%d_%H%M%S')}")
+    )
     config = _configuration(objective, device=device, target=target, far_angles=far_angles)
     n_solve = config.pop("n_solve")
-    mode_counts = config.pop("mode_counts")
-    for alpha_reg in (0, 1, 1e-2, 1e-4):
-        for n_modes in mode_counts:
+    modes = mode_counts if mode_counts is not None else config.pop("mode_counts")
+    config.pop("mode_counts", None)
+    alphas = (
+        alpha_regs
+        if alpha_regs is not None
+        else ((0, 1e-3, 1e-2, 1e-1) if objective == "cloak16" else (0, 1, 1e-2, 1e-4))
+    )
+    for alpha_reg in alphas:
+        for n_modes in modes:
             example_optimization(
                 **config,
                 n=n_solve,
                 n_quad=n_quad,
                 n_modes=n_modes,
-                n_steps=25,
+                n_steps=n_steps,
                 weight_target=weight_target,
                 alpha_reg=alpha_reg,
                 move_centers=move_centers,
@@ -204,7 +261,8 @@ def optimize(
                 transmission_lambda=transmission_lambda,
                 barzilai_borwein=barzilai_borwein,
                 lbfgs=lbfgs,
-                path=path / f"alpha_reg_{alpha_reg}" / f"n_modes_{n_modes}",
+                save_near_field=save_near_field,
+                path=path / f"alpha_reg_{alpha_reg:g}" / f"n_modes_{n_modes}",
             )
 
 
@@ -296,18 +354,22 @@ def plot_accuracy(*, path: pathlib.Path | None = None, verbose: bool = False) ->
         LOG.info("Plotted %s", directory)
 
 
-_JSON_FILES = ("optimization_history.json", "optimized_shape.json", "optimized_near_field.json")
-
-
 @app.command()
-def plot_optimize(*, path: pathlib.Path | None = None, verbose: bool = False) -> None:
+def plot_optimize(
+    *,
+    path: pathlib.Path | None = None,
+    overwrite: bool = False,
+    verbose: bool = False,
+) -> None:
     """
-    Plot unplotted optimization comparisons under a directory.
+    Plot optimization comparisons under a directory.
 
     Parameters
     ----------
     path : pathlib.Path or None
         Directory to search; defaults to optimization/.
+    overwrite : bool
+        Regenerate existing SVG figures.
     verbose : bool
         Enable debug logging.
 
@@ -325,28 +387,90 @@ def plot_optimize(*, path: pathlib.Path | None = None, verbose: bool = False) ->
             group = group.parent
         groups.add(group)
     for group in sorted(groups):
-        if all(
-            (group / name).is_file()
-            for name in (
-                "optimized_shape.svg",
-                "optimized_coefficients.svg",
-                "optimization_history.svg",
-                "optimized_total_field.svg",
-            )
-        ):
-            continue
-        cases = [
-            file.parent
-            for file in group.rglob("optimization_history.json")
-            if file.parent == group
-            or file.parent.parent == group
-            or file.parent.parent.parent == group
-        ]
-        if any(not all((case / name).is_file() for name in _JSON_FILES) for case in cases):
-            LOG.warning("Incomplete optimization data in %s", group)
-            continue
-        example_optimization_plot(group)
+        example_optimization_plot(group, overwrite=overwrite)
         LOG.info("Plotted %s", group)
+
+
+@app.command()
+def eval_cloak(
+    *,
+    path: pathlib.Path,
+    n_objects: int = 50,
+    n_ref: int = 72,
+    seed: int = 0,
+    object_index: int = 0,
+    grid_n: int = 200,
+    extent: float = 5.5,
+    overwrite: bool = False,
+    verbose: bool = False,
+) -> None:
+    """
+    Evaluate optimized transmission cloak(s) on random hidden objects inside the unit disk.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Single run directory or parent directory containing ``optimization_history.json``.
+    n_objects : int
+        Number of random smooth hidden objects to evaluate.
+    n_ref : int
+        Reference Nyström quadrature order.
+    seed : int
+        RNG seed for hidden-object generation.
+    object_index : int
+        Index of the hidden object used for near-field grid evaluation.
+    grid_n : int
+        Grid resolution along each axis for wavefield evaluation.
+    extent : float
+        Half-width of the square plotting domain ``[-extent, extent]^2``.
+    overwrite : bool
+        Recompute even if ``summary.json`` and ``blind_eval_fields.npz`` already exist.
+    verbose : bool
+        Enable debug logging.
+
+    """
+    evaluate_cloak(
+        path,
+        n_objects=n_objects,
+        n_ref=n_ref,
+        seed=seed,
+        object_index=object_index,
+        grid_n=grid_n,
+        extent=extent,
+        overwrite=overwrite,
+    )
+    LOG.info("Evaluated cloak(s) under %s", path)
+
+
+@app.command(name="plot-eval-cloak")
+def plot_eval_cloak_cmd(
+    paths: tuple[pathlib.Path, ...],
+    *,
+    out: pathlib.Path | None = None,
+    labels: tuple[str, ...] | None = None,
+    reevaluate_shared: bool = True,
+    verbose: bool = False,
+) -> None:
+    """
+    Plot standalone wavefields, shapes, convergence, and blind-evaluation distributions.
+
+    Parameters
+    ----------
+    paths : tuple[pathlib.Path, ...]
+        One or more evaluated cloak run directories.
+    out : pathlib.Path or None
+        Output directory for standalone figures.
+    labels : tuple[str, ...] or None
+        Optional custom legend/title labels matching ``paths``.
+    reevaluate_shared : bool
+        When comparing multiple runs with different saved hidden objects, re-evaluate
+        other cloaks on the first run's hidden object so wavefields match.
+    verbose : bool
+        Enable debug logging.
+
+    """
+    plot_eval_cloak(paths, out=out, labels=labels, reevaluate_shared=reevaluate_shared)
+    LOG.info("Plotted cloak evaluation figures to %s", out or paths[0] / "plots")
 
 
 def main() -> None:

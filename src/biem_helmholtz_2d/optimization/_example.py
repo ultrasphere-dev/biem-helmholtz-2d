@@ -24,6 +24,8 @@ from biem_helmholtz_2d._objective import (
 )
 from biem_helmholtz_2d._pairs import off_diagonal_indices
 from biem_helmholtz_2d._transmission import (
+    far_field_transmission,
+    interior_field_transmission,
     near_field_transmission,
     scattering_transmission,
     transmission_field_objective,
@@ -415,6 +417,7 @@ def example_optimization(
     lbfgs_memory: int = 10,
     k_interior: complex | None = None,
     transmission_lambda: float = 1.0,
+    save_near_field: bool = True,
 ) -> None:
     r"""
     Example optimization using regularized projected gradient descent.
@@ -502,6 +505,8 @@ def example_optimization(
         Interior wavenumber for indirect transmission scattering; None uses Dirichlet.
     transmission_lambda : float
         Flux ratio parameter $\lambda$ for transmission scattering.
+    save_near_field : bool
+        Save final-step ``optimized_shape.json`` and ``optimized_near_field.json``.
 
     """
     xp = array_namespace(centers, target)
@@ -1002,6 +1007,8 @@ def example_optimization(
         history_payload["k_interior"] = {"real": k1_val.real, "imag": k1_val.imag}
         history_payload["transmission_lambda"] = float(lam)
     (path / "optimization_history.json").write_bytes(orjson.dumps(history_payload))
+    if not save_near_field:
+        return
 
     # Optimized shape
     (path / "optimized_shape.json").write_bytes(
@@ -1066,7 +1073,42 @@ def example_optimization(
     (path / "optimized_near_field.json").write_bytes(orjson.dumps(field_json))
 
 
-def example_optimization_plot(path: Path, /) -> None:
+def _parse_complex(value: Any, /) -> complex:
+    if isinstance(value, dict):
+        return complex(value["real"], value["imag"])
+    return complex(value)
+
+
+def _shape_from_history(history: dict[str, Any], /) -> ParameterShape:
+    cos = np_compat.asarray(history["final_parameters"]["cos_coefs"], dtype=np_compat.float64)
+    sin = np_compat.asarray(history["final_parameters"]["sin_coefs"], dtype=np_compat.float64)
+    if cos.ndim == 1:
+        cos, sin = cos[None, :], sin[None, :]
+    centers = np_compat.asarray(
+        history.get("centers", [[0.0, 0.0]] * cos.shape[0]), dtype=np_compat.float64
+    )
+    if centers.ndim == 1:
+        centers = centers[None, :]
+    return ParameterShape(center=centers, cos_coefs=cos, sin_coefs=sin)
+
+
+def _curves_from_run(directory: Path, history: dict[str, Any], /) -> tuple[list[Any], list[Any]]:
+    shape_file = directory / "optimized_shape.json"
+    if shape_file.is_file():
+        shape_data = json.loads(shape_file.read_text())
+        xs, ys = shape_data["x"], shape_data["y"]
+        if xs and isinstance(xs[0], (int, float)):
+            return [xs], [ys]
+        return xs, ys
+    shape = _shape_from_history(history)
+    t = np_compat.linspace(0.0, 2.0 * math.pi, 256, dtype=np_compat.float64)
+    pts = np_compat.asarray(shape.x(t))  # (T, B, 2)
+    return [pts[:, i, 0].tolist() for i in range(pts.shape[1])], [
+        pts[:, i, 1].tolist() for i in range(pts.shape[1])
+    ]
+
+
+def example_optimization_plot(path: Path, /, *, overwrite: bool = False) -> None:
     """Compare regularization values and mode counts in study-level figures."""
     files = sorted([
         *path.glob("alpha_reg_*/n_modes_*/optimization_history.json"),
@@ -1080,154 +1122,236 @@ def example_optimization_plot(path: Path, /) -> None:
     ])
     if not files:
         raise ValueError(f"No optimization data in {path}")
-    results = [
-        (
-            json.loads(file.read_text()),
-            json.loads((file.parent / "optimized_shape.json").read_text()),
-        )
-        for file in files
-    ]
-    alphas = sorted({history["alpha_reg"] for history, _ in results})
-    modes = sorted({history["n_modes"] for history, _ in results})
+    runs: list[tuple[Path, dict[str, Any], tuple[list[Any], list[Any]], dict[str, Any] | None]] = []
+    for file in files:
+        history = json.loads(file.read_text())
+        curves = _curves_from_run(file.parent, history)
+        summary_file = file.parent / "summary.json"
+        summary = json.loads(summary_file.read_text()) if summary_file.is_file() else None
+        runs.append((file.parent, history, curves, summary))
+
+    alphas = sorted({history["alpha_reg"] for _, history, _, _ in runs})
+    modes = sorted({history["n_modes"] for _, history, _, _ in runs})
     colors = {mode: f"C{i % 10}" for i, mode in enumerate(modes)}
-    handles = [plt.Line2D([], [], color=colors[mode], label=f"{mode} modes") for mode in modes]
-    extent = json.loads((files[0].parent / "optimized_near_field.json").read_text())["utot"]["re"][
-        "extent"
-    ]
-    count = len(alphas)
-
-    fig, axes = plt.subplots(
-        1, count, figsize=(4 * count, 4.5), sharex=True, sharey=True, squeeze=False
-    )
-    for column, alpha in enumerate(alphas):
-        ax = axes[0, column]
-        for history, shape in results:
-            if history["alpha_reg"] != alpha:
-                continue
-            xs, ys = shape["x"], shape["y"]
-            if xs and isinstance(xs[0], (int, float)):
-                xs, ys = [xs], [ys]
-            for x, y in zip(xs, ys, strict=True):
-                ax.plot(x, y, color=colors[history["n_modes"]])
-        history = next(history for history, _ in results if history["alpha_reg"] == alpha)
-        targets = history.get("target")
-        if targets is None:
-            targets = [history["target_point"]] if history.get("target_point") is not None else []
-        if len(targets) > 1:
-            points = np_compat.asarray(targets)
-            ax.plot(points[:, 0], points[:, 1], ".", color="black", markersize=3)
-        elif targets:
-            ax.plot(
-                *targets[0],
-                "X",
-                markersize=4 * plt.rcParams["lines.markersize"],
-                markerfacecolor="black",
-                markeredgewidth=2,
-                markeredgecolor="white",
-            )
-        ax.set(
-            xlim=extent[:2],
-            ylim=extent[2:],
-            xlabel="x-coordinate",
-            title=f"Sobolev parameter alpha={alpha:g}",
-        )
-        ax.set_aspect("equal")
-    axes[0, 0].set_ylabel("y-coordinate")
-    fig.suptitle("Optimized scatterer boundaries")
-    fig.legend(handles=handles, loc="lower center", ncols=len(handles))
-    fig.tight_layout(rect=(0, 0.18, 1, 0.95))
-    destination = path / "optimized_shape.svg"
-    if not destination.exists():
-        fig.savefig(destination)
-    plt.close(fig)
-
+    handles = [plt.Line2D([], [], color=colors[mode], label=f"$N={mode + 1}$") for mode in modes]
     n_bodies = max(
         np_compat
         .asarray(history["final_parameters"]["cos_coefs"])
         .reshape(-1, history["n_modes"] + 1)
         .shape[0]
-        for history, _ in results
+        for _, history, _, _ in runs
     )
-    fig, axes = plt.subplots(
-        2 * n_bodies,
-        count,
-        figsize=(4 * count, 2.5 * 2 * n_bodies),
-        sharex=True,
-        sharey="row",
-        squeeze=False,
-    )
-    for column, alpha in enumerate(alphas):
-        for history, _ in results:
-            if history["alpha_reg"] != alpha:
-                continue
-            cos = np_compat.asarray(history["final_parameters"]["cos_coefs"])
-            sin = np_compat.asarray(history["final_parameters"]["sin_coefs"])
-            if cos.ndim == 1:
-                cos, sin = cos[None, :], sin[None, :]
-            frequencies = range(1, sin.shape[1] + 1)
-            for body in range(cos.shape[0]):
-                cos_magnitude = np_compat.abs(cos[body, 1:])
-                sin_magnitude = np_compat.abs(sin[body])
-                axes[2 * body, column].semilogy(
-                    frequencies,
-                    np_compat.where(cos_magnitude > 0, cos_magnitude, np_compat.nan),
-                    "o-",
-                    color=colors[history["n_modes"]],
-                )
-                axes[2 * body + 1, column].semilogy(
-                    frequencies,
-                    np_compat.where(sin_magnitude > 0, sin_magnitude, np_compat.nan),
-                    "o-",
-                    color=colors[history["n_modes"]],
-                )
-        axes[0, column].set_title(f"Sobolev parameter alpha={alpha:g}")
-        axes[-1, column].set_xlabel("Fourier mode number")
-    for body in range(n_bodies):
-        axes[2 * body, 0].set_ylabel(f"Body {body + 1}: |cosine coefficient|")
-        axes[2 * body + 1, 0].set_ylabel(f"Body {body + 1}: |sine coefficient|")
-    fig.suptitle("Magnitude of optimized Fourier coefficients")
-    fig.legend(handles=handles, loc="lower center", ncols=len(handles))
-    fig.tight_layout(rect=(0, 0.04, 1, 0.96))
-    destination = path / "optimized_coefficients.svg"
-    if not destination.exists():
-        fig.savefig(destination)
-    plt.close(fig)
-
-    fig, axes = plt.subplots(
-        1, count, figsize=(4 * count, 3.5), sharex=True, sharey=True, squeeze=False
-    )
-    for column, alpha in enumerate(alphas):
-        ax = axes[0, column]
-        for history, _ in results:
-            if history["alpha_reg"] == alpha:
-                ax.plot(history["val_hist"], color=colors[history["n_modes"]])
-        ax.set_yscale(
-            "log"
-            if all(min(y) > 0 for line in ax.lines if (y := line.get_ydata()).size)
-            else "symlog"
+    has_all_near_fields = all((d / "optimized_near_field.json").is_file() for d, _, _, _ in runs)
+    if has_all_near_fields:
+        extent = json.loads((runs[0][0] / "optimized_near_field.json").read_text())["utot"]["re"][
+            "extent"
+        ]
+    else:
+        all_x = [v for _, _, (xs, _), _ in runs for curve in xs for v in curve]
+        all_y = [v for _, _, (_, ys), _ in runs for curve in ys for v in curve]
+        pad = 0.6
+        lim = (
+            max(max(abs(min(all_x)), abs(max(all_x))), max(abs(min(all_y)), abs(max(all_y)))) + pad
         )
-        ax.set(xlabel="Iteration", title=f"Sobolev parameter alpha={alpha:g}")
-    axes[0, 0].set_ylabel("Objective value")
-    fig.suptitle("Optimization history")
-    fig.legend(handles=handles, loc="lower center", ncols=len(handles))
-    fig.tight_layout(rect=(0, 0.07, 1, 0.95))
-    destination = path / "optimization_history.svg"
-    if not destination.exists():
-        fig.savefig(destination)
-    plt.close(fig)
+        extent = [-lim, lim, -lim, lim]
+    count = len(alphas)
 
+    # 1. Optimized shapes
+    destination = path / "optimized_shape.svg"
+    if overwrite or not destination.exists():
+        if n_bodies <= 2:
+            fig, axes = plt.subplots(
+                1, count, figsize=(4 * count, 4.5), sharex=True, sharey=True, squeeze=False
+            )
+            for column, alpha in enumerate(alphas):
+                ax = axes[0, column]
+                for _, history, (xs, ys), _ in runs:
+                    if history["alpha_reg"] != alpha:
+                        continue
+                    for x, y in zip(xs, ys, strict=True):
+                        ax.plot(x, y, color=colors[history["n_modes"]])
+                history = next(h for _, h, _, _ in runs if h["alpha_reg"] == alpha)
+                targets = history.get("target")
+                if targets is None:
+                    targets = (
+                        [history["target_point"]] if history.get("target_point") is not None else []
+                    )
+                if len(targets) > 1:
+                    points = np_compat.asarray(targets)
+                    ax.plot(points[:, 0], points[:, 1], ".", color="black", markersize=3)
+                elif targets:
+                    ax.plot(
+                        *targets[0],
+                        "X",
+                        markersize=4 * plt.rcParams["lines.markersize"],
+                        markerfacecolor="black",
+                        markeredgewidth=2,
+                        markeredgecolor="white",
+                    )
+                ax.set(
+                    xlim=extent[:2],
+                    ylim=extent[2:],
+                    xlabel="x-coordinate",
+                    title=rf"$\alpha_{{\mathrm{{reg}}}} = {alpha:g}$",
+                )
+                ax.set_aspect("equal")
+            axes[0, 0].set_ylabel("y-coordinate")
+            fig.suptitle("Optimized scatterer boundaries")
+            fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+            fig.tight_layout(rect=(0, 0.14, 1, 0.94))
+        else:
+            run_map = {(h["alpha_reg"], h["n_modes"]): (h, c, s) for _, h, c, s in runs}
+            theta = np_compat.linspace(0.0, 2.0 * math.pi, 200)
+            fig, axes = plt.subplots(
+                len(alphas),
+                len(modes),
+                figsize=(3.2 * len(modes), 3.2 * len(alphas)),
+                sharex=True,
+                sharey=True,
+                squeeze=False,
+            )
+            for row, alpha in enumerate(alphas):
+                for col, mode in enumerate(modes):
+                    ax = axes[row, col]
+                    entry = run_map.get((alpha, mode))
+                    if entry is None:
+                        ax.set_visible(False)
+                        continue
+                    history, (xs, ys), summary = entry
+                    ax.plot(
+                        np_compat.cos(theta),
+                        np_compat.sin(theta),
+                        "--",
+                        color="gray",
+                        linewidth=0.8,
+                    )
+                    for x, y in zip(xs, ys, strict=True):
+                        ax.fill(x, y, facecolor="#4c72b0", alpha=0.25, edgecolor="#1f4e79", lw=1.0)
+                    title = f"$J={history['val_hist'][-1]:.3f}$"
+                    if summary is not None and "blind_red_median_pct" in summary:
+                        title += f", red={summary['blind_red_median_pct']:+.1f}%"
+                    ax.set_title(title, fontsize=9)
+                    ax.set(xlim=extent[:2], ylim=extent[2:])
+                    ax.set_aspect("equal")
+                    if col == 0:
+                        ax.set_ylabel(rf"$\alpha_{{\mathrm{{reg}}}}={alpha:g}$")
+                    if row == len(alphas) - 1:
+                        ax.set_xlabel(f"$N={mode + 1}$")
+            fig.suptitle("Optimized scatterer boundaries")
+            fig.tight_layout(rect=(0, 0, 1, 0.96))
+        fig.savefig(destination)
+        plt.close(fig)
+
+    # 2. Fourier coefficient decay
+    destination = path / "optimized_coefficients.svg"
+    if overwrite or not destination.exists():
+        if n_bodies <= 2:
+            fig, axes = plt.subplots(
+                2 * n_bodies,
+                count,
+                figsize=(4 * count, 2.5 * 2 * n_bodies),
+                sharex=True,
+                sharey="row",
+                squeeze=False,
+            )
+            for column, alpha in enumerate(alphas):
+                for _, history, _, _ in runs:
+                    if history["alpha_reg"] != alpha:
+                        continue
+                    cos = np_compat.asarray(history["final_parameters"]["cos_coefs"])
+                    sin = np_compat.asarray(history["final_parameters"]["sin_coefs"])
+                    if cos.ndim == 1:
+                        cos, sin = cos[None, :], sin[None, :]
+                    frequencies = range(1, sin.shape[1] + 1)
+                    for body in range(cos.shape[0]):
+                        cos_mag = np_compat.abs(cos[body, 1:])
+                        sin_mag = np_compat.abs(sin[body])
+                        axes[2 * body, column].semilogy(
+                            frequencies,
+                            np_compat.where(cos_mag > 0, cos_mag, np_compat.nan),
+                            "o-",
+                            color=colors[history["n_modes"]],
+                        )
+                        axes[2 * body + 1, column].semilogy(
+                            frequencies,
+                            np_compat.where(sin_mag > 0, sin_mag, np_compat.nan),
+                            "o-",
+                            color=colors[history["n_modes"]],
+                        )
+                axes[0, column].set_title(rf"$\alpha_{{\mathrm{{reg}}}} = {alpha:g}$")
+                axes[-1, column].set_xlabel("Fourier mode $m$")
+            for body in range(n_bodies):
+                axes[2 * body, 0].set_ylabel(f"Body {body + 1}: $|a_m|$")
+                axes[2 * body + 1, 0].set_ylabel(f"Body {body + 1}: $|b_m|$")
+            fig.suptitle("Magnitude of optimized Fourier coefficients")
+            fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+            fig.tight_layout(rect=(0, 0.04, 1, 0.96))
+        else:
+            fig, axes = plt.subplots(
+                1, count, figsize=(4 * count, 3.6), sharex=True, sharey=True, squeeze=False
+            )
+            for column, alpha in enumerate(alphas):
+                ax = axes[0, column]
+                for _, history, _, _ in runs:
+                    if history["alpha_reg"] != alpha:
+                        continue
+                    cos = np_compat.asarray(history["final_parameters"]["cos_coefs"])
+                    sin = np_compat.asarray(history["final_parameters"]["sin_coefs"])
+                    if cos.ndim == 1:
+                        cos, sin = cos[None, :], sin[None, :]
+                    rms = np_compat.sqrt(np_compat.mean(cos[:, 1:] ** 2 + sin**2, axis=0))
+                    ax.semilogy(
+                        range(1, sin.shape[1] + 1),
+                        np_compat.where(rms > 0, rms, np_compat.nan),
+                        "o-",
+                        markersize=3.5,
+                        color=colors[history["n_modes"]],
+                    )
+                ax.set(xlabel="Fourier mode $m$", title=rf"$\alpha_{{\mathrm{{reg}}}} = {alpha:g}$")
+                ax.grid(True, which="both", alpha=0.25)
+            axes[0, 0].set_ylabel(r"RMS amplitude $\sqrt{\langle a_m^2 + b_m^2 \rangle}$")
+            fig.suptitle("Body-averaged Fourier coefficient decay")
+            fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+            fig.tight_layout(rect=(0, 0.12, 1, 0.93))
+        fig.savefig(destination)
+        plt.close(fig)
+
+    # 3. Optimization history
+    destination = path / "optimization_history.svg"
+    if overwrite or not destination.exists():
+        fig, axes = plt.subplots(
+            1, count, figsize=(4 * count, 3.5), sharex=True, sharey=True, squeeze=False
+        )
+        for column, alpha in enumerate(alphas):
+            ax = axes[0, column]
+            for _, history, _, _ in runs:
+                if history["alpha_reg"] == alpha:
+                    ax.plot(history["val_hist"], color=colors[history["n_modes"]])
+            ax.set_yscale(
+                "log"
+                if all(min(y) > 0 for line in ax.lines if (y := line.get_ydata()).size)
+                else "symlog"
+            )
+            ax.set(xlabel="Iteration", title=rf"$\alpha_{{\mathrm{{reg}}}} = {alpha:g}$")
+            ax.grid(True, which="both", alpha=0.25)
+        axes[0, 0].set_ylabel("Objective value $J$")
+        fig.suptitle("Optimization history")
+        fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+        fig.tight_layout(rect=(0, 0.12, 1, 0.93))
+        fig.savefig(destination)
+        plt.close(fig)
+
+    # 4. Total field grid (only when optimized_near_field.json exists)
     destination = path / "optimized_total_field.svg"
-    if not destination.exists():
+    if has_all_near_fields and (overwrite or not destination.exists()):
         fields = sorted(
             (
                 (
                     history,
-                    shape,
-                    json.loads((file.parent / "optimized_near_field.json").read_text())["utot"][
-                        "re"
-                    ],
+                    curves,
+                    json.loads((directory / "optimized_near_field.json").read_text())["utot"]["re"],
                 )
-                for file, (history, shape) in zip(files, results, strict=True)
+                for directory, history, curves, _ in runs
             ),
             key=lambda item: (item[0]["alpha_reg"], item[0]["n_modes"]),
         )
@@ -1244,7 +1368,7 @@ def example_optimization_plot(path: Path, /) -> None:
         )
         vmax = max(max(abs(field["vmin"]), abs(field["vmax"])) for _, _, field in fields)
         cmap = plt.get_cmap("seismic").with_extremes(bad="gray")
-        for index, (history, shape, field) in enumerate(fields):
+        for index, (history, (xs, ys), field) in enumerate(fields):
             row, column = divmod(index, columns)
             ax = axes[row, column]
             image = ax.imshow(
@@ -1255,9 +1379,6 @@ def example_optimization_plot(path: Path, /) -> None:
                 vmin=-vmax,
                 vmax=vmax,
             )
-            xs, ys = shape["x"], shape["y"]
-            if xs and isinstance(xs[0], (int, float)):
-                xs, ys = [xs], [ys]
             for x, y in zip(xs, ys, strict=True):
                 ax.plot(x, y, color="black", linewidth=0.8)
             targets = history.get("target")
@@ -1274,7 +1395,7 @@ def example_optimization_plot(path: Path, /) -> None:
                     color="yellow",
                     markersize=8 if len(targets) == 1 else 4,
                 )
-            ax.set_title(f"alpha={history['alpha_reg']:g}, {history['n_modes']} modes")
+            ax.set_title(rf"$\alpha={history['alpha_reg']:g}, N={history['n_modes'] + 1}$")
             if column == 0:
                 ax.set_ylabel("y-coordinate")
             if index + columns >= len(fields):
@@ -1295,3 +1416,500 @@ def example_optimization_plot(path: Path, /) -> None:
         fig.colorbar(image, ax=axes.ravel().tolist(), label="Real part")
         fig.savefig(destination)
         plt.close(fig)
+
+
+def _fit_star_shape_from_curve(curve: Any, /, *, n_modes: int = 5) -> ParameterShape:
+    pts = np_compat.asarray(curve, dtype=np_compat.float64)
+    angles = np_compat.atan2(pts[:, 1], pts[:, 0])
+    radii = np_compat.hypot(pts[:, 0], pts[:, 1])
+    basis = [np_compat.ones_like(angles)]
+    for m in range(1, n_modes + 1):
+        basis.append(np_compat.cos(m * angles))
+        basis.append(np_compat.sin(m * angles))
+    design = np_compat.stack(basis, axis=-1)
+    coefs = np_compat.linalg.lstsq(design, radii, rcond=None)[0]
+    cos_coefs = np_compat.zeros((1, n_modes + 1), dtype=np_compat.float64)
+    sin_coefs = np_compat.zeros((1, n_modes), dtype=np_compat.float64)
+    cos_coefs[0, 0] = coefs[0]
+    for m in range(1, n_modes + 1):
+        cos_coefs[0, m] = coefs[2 * m - 1]
+        sin_coefs[0, m - 1] = coefs[2 * m]
+    return ParameterShape(
+        center=np_compat.zeros((1, 2), dtype=np_compat.float64),
+        cos_coefs=cos_coefs,
+        sin_coefs=sin_coefs,
+    )
+
+
+def _combine_parameter_shapes(first: ParameterShape, second: ParameterShape, /) -> ParameterShape:
+    m = max(first.sin_coefs.shape[-1], second.sin_coefs.shape[-1])
+
+    def _pad(arr: Array, target_cols: int) -> Array:
+        pad_width = target_cols - arr.shape[-1]
+        if pad_width <= 0:
+            return arr
+        return np_compat.pad(arr, ((0, 0), (0, pad_width)))
+
+    return ParameterShape(
+        center=np_compat.concatenate([first.center, second.center], axis=0),
+        cos_coefs=np_compat.concatenate(
+            [_pad(first.cos_coefs, m + 1), _pad(second.cos_coefs, m + 1)], axis=0
+        ),
+        sin_coefs=np_compat.concatenate(
+            [_pad(first.sin_coefs, m), _pad(second.sin_coefs, m)], axis=0
+        ),
+    )
+
+
+def _eval_transmission_grid(
+    shape: ParameterShape,
+    /,
+    *,
+    k0: complex,
+    k1: complex,
+    lam: float,
+    n_solve: int,
+    extent: tuple[float, float, float, float],
+    grid_n: int,
+) -> Any:
+    direction = np_compat.asarray([1.0, 0.0], dtype=np_compat.float64)
+    k0_arr = np_compat.asarray(k0, dtype=np_compat.complex128)
+    k1_arr = np_compat.asarray(k1, dtype=np_compat.complex128)
+    lam_arr = np_compat.asarray(lam, dtype=np_compat.float64)
+    incident = plane_wave(k0_arr, direction)
+    incident_grad = plane_wave_grad(k0_arr, direction)
+    density = scattering_transmission(
+        k0=k0_arr,
+        k1=k1_arr,
+        lam=lam_arr,
+        shape=shape,
+        incident_field=incident,
+        incident_gradient=incident_grad,
+        n=n_solve,
+    )
+    xs = np_compat.linspace(extent[0], extent[1], grid_n, dtype=np_compat.float64)
+    ys = np_compat.linspace(extent[2], extent[3], grid_n, dtype=np_compat.float64)
+    gx, gy = np_compat.meshgrid(xs, ys, indexing="xy")
+    pts = np_compat.stack([gx.ravel(), gy.ravel()], axis=-1)
+    # Classify interior points per body using polar radius of each star-shaped body.
+    dx = pts[:, None, 0] - shape.center[None, :, 0]
+    dy = pts[:, None, 1] - shape.center[None, :, 1]
+    angles = np_compat.atan2(dy, dx)
+    r_pts = np_compat.hypot(dx, dy)
+    r_bnd = np_compat.broadcast_to(shape.cos_coefs[None, :, 0], angles.shape).copy()
+    for m in range(1, shape.sin_coefs.shape[-1] + 1):
+        r_bnd = (
+            r_bnd
+            + shape.cos_coefs[None, :, m] * np_compat.cos(m * angles)
+            + shape.sin_coefs[None, :, m - 1] * np_compat.sin(m * angles)
+        )
+    inside = r_pts < r_bnd
+    any_inside = np_compat.any(inside, axis=-1)
+    u_tot = np_compat.empty(pts.shape[0], dtype=np_compat.complex128)
+    ext_idx = np_compat.nonzero(~any_inside)[0]
+    if ext_idx.size:
+        ext_pts = pts[ext_idx]
+        u_tot[ext_idx] = incident(ext_pts) + near_field_transmission(
+            density, ext_pts, n=n_solve, shape=shape, k0=k0_arr
+        )
+    in_idx = np_compat.nonzero(any_inside)[0]
+    if in_idx.size:
+        u_in_all = interior_field_transmission(
+            density,
+            pts[in_idx],
+            n=n_solve,
+            shape=shape,
+            k1=k1_arr,
+            lam=lam_arr,
+        )
+        body_of_pt = np_compat.argmax(inside[in_idx], axis=-1)
+        u_tot[in_idx] = u_in_all[np_compat.arange(in_idx.size), body_of_pt]
+    return u_tot.reshape(grid_n, grid_n)
+
+
+def _scattering_cross_section(
+    shape: ParameterShape, /, *, k0: complex, k1: complex, lam: float, n_solve: int
+) -> float:
+    direction = np_compat.asarray([1.0, 0.0], dtype=np_compat.float64)
+    k0_arr = np_compat.asarray(k0, dtype=np_compat.complex128)
+    k1_arr = np_compat.asarray(k1, dtype=np_compat.complex128)
+    lam_arr = np_compat.asarray(lam, dtype=np_compat.float64)
+    incident = plane_wave(k0_arr, direction)
+    incident_grad = plane_wave_grad(k0_arr, direction)
+    density = scattering_transmission(
+        k0=k0_arr,
+        k1=k1_arr,
+        lam=lam_arr,
+        shape=shape,
+        incident_field=incident,
+        incident_gradient=incident_grad,
+        n=n_solve,
+    )
+    n_angles = 2 * n_solve - 1
+    angles = np_compat.linspace(
+        0.0, 2.0 * math.pi, n_angles, endpoint=False, dtype=np_compat.float64
+    )
+    u_inf = far_field_transmission(density, angles, n=n_solve, shape=shape, k0=k0_arr)
+    return float(np_compat.mean(np_compat.abs(u_inf) ** 2))
+
+
+def evaluate_cloak(
+    path: Path,
+    /,
+    *,
+    n_objects: int = 50,
+    n_ref: int = 72,
+    seed: int = 0,
+    object_index: int = 0,
+    grid_n: int = 200,
+    extent: float = 5.5,
+    overwrite: bool = False,
+) -> None:
+    """Evaluate optimized transmission cloak(s) on random hidden objects inside the unit disk."""
+    run_dirs = (
+        [path]
+        if (path / "optimization_history.json").is_file()
+        else sorted(f.parent for f in path.rglob("optimization_history.json"))
+    )
+    if not run_dirs:
+        raise ValueError(f"No optimization_history.json found under {path}")
+
+    rng = np_compat.random.default_rng(seed)
+    hidden_shapes: list[ParameterShape] = []
+    t_check = np_compat.linspace(0.0, 2.0 * math.pi, 256, endpoint=False, dtype=np_compat.float64)
+    for _ in range(n_objects):
+        r0 = float(rng.uniform(0.45, 0.70))
+        modes = 5
+        decay = 1.0 / (np_compat.arange(1, modes + 1, dtype=np_compat.float64) ** 2)
+        a_m = rng.normal(0.0, 0.12, size=modes) * decay
+        b_m = rng.normal(0.0, 0.12, size=modes) * decay
+        cos_c = np_compat.concatenate([[r0], a_m])[None, :]
+        sin_c = b_m[None, :]
+        obj = ParameterShape(
+            center=np_compat.zeros((1, 2), dtype=np_compat.float64),
+            cos_coefs=cos_c,
+            sin_coefs=sin_c,
+        )
+        pts = np_compat.asarray(obj.x(t_check))[:, 0, :]
+        r_max_cur = float(np_compat.max(np_compat.hypot(pts[:, 0], pts[:, 1])))
+        if r_max_cur > 0.85:
+            scale = 0.85 / r_max_cur
+            obj = ParameterShape(
+                center=obj.center, cos_coefs=obj.cos_coefs * scale, sin_coefs=obj.sin_coefs * scale
+            )
+        hidden_shapes.append(obj)
+
+    for run_dir in run_dirs:
+        summary_path = run_dir / "summary.json"
+        npz_path = run_dir / "blind_eval_fields.npz"
+        if not overwrite and summary_path.is_file() and npz_path.is_file():
+            continue
+        history = json.loads((run_dir / "optimization_history.json").read_text())
+        if history.get("k_interior") is None:
+            continue
+        k0 = _parse_complex(history["k"])
+        k1 = _parse_complex(history["k_interior"])
+        lam = float(history.get("transmission_lambda", 1.0))
+        cloak = _shape_from_history(history)
+
+        bare_sigmas = np_compat.empty(n_objects, dtype=np_compat.float64)
+        cloaked_sigmas = np_compat.empty(n_objects, dtype=np_compat.float64)
+        for idx, obj in enumerate(tqdm(hidden_shapes, desc=f"eval {run_dir.name}")):
+            bare_sigmas[idx] = _scattering_cross_section(obj, k0=k0, k1=k1, lam=lam, n_solve=n_ref)
+            combined = _combine_parameter_shapes(cloak, obj)
+            cloaked_sigmas[idx] = _scattering_cross_section(
+                combined, k0=k0, k1=k1, lam=lam, n_solve=n_ref
+            )
+        reductions_pct = 100.0 * (1.0 - cloaked_sigmas / bare_sigmas)
+        sigma_cloak_only = _scattering_cross_section(cloak, k0=k0, k1=k1, lam=lam, n_solve=n_ref)
+
+        rep_obj = hidden_shapes[object_index % n_objects]
+        ext = (-extent, extent, -extent, extent)
+        u_bare = _eval_transmission_grid(
+            rep_obj, k0=k0, k1=k1, lam=lam, n_solve=n_ref, extent=ext, grid_n=grid_n
+        )
+        u_cloaked = _eval_transmission_grid(
+            _combine_parameter_shapes(cloak, rep_obj),
+            k0=k0,
+            k1=k1,
+            lam=lam,
+            n_solve=n_ref,
+            extent=ext,
+            grid_n=grid_n,
+        )
+        obj_curve = np_compat.asarray(rep_obj.x(t_check))[:, 0, :]
+        np_compat.savez_compressed(
+            npz_path,
+            u_bare=u_bare,
+            u_cloaked=u_cloaked,
+            extent=np_compat.asarray(ext, dtype=np_compat.float64),
+            obj_curve=obj_curve,
+            bare_sigmas=bare_sigmas,
+            cloaked_sigmas=cloaked_sigmas,
+            reductions_pct=reductions_pct,
+        )
+        summary = {
+            "name": run_dir.name,
+            "n_bodies": int(cloak.center.shape[0]),
+            "k0": float(k0.real),
+            "k1": float(k1.real),
+            "lam": lam,
+            "alpha_reg": float(history["alpha_reg"]),
+            "n_modes": int(history["n_modes"]),
+            "steps_completed": len(history["val_hist"]) - 1,
+            "sigma_cloak_only": sigma_cloak_only,
+            "bare_median": float(np_compat.median(bare_sigmas)),
+            "cloaked_median": float(np_compat.median(cloaked_sigmas)),
+            "blind_red_median_pct": float(np_compat.median(reductions_pct)),
+            "blind_red_p10_pct": float(np_compat.percentile(reductions_pct, 10)),
+            "blind_red_p90_pct": float(np_compat.percentile(reductions_pct, 90)),
+            "blind_red_min_pct": float(np_compat.min(reductions_pct)),
+            "blind_red_max_pct": float(np_compat.max(reductions_pct)),
+        }
+        summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+
+def _save_wavefield(
+    field: Any,
+    extent: Any,
+    *,
+    obj_curve: Any,
+    cloak_curves: tuple[list[Any], list[Any]] | None,
+    title: str,
+    mode: str,
+    destination: Path,
+) -> None:
+    fig, ax = plt.subplots(figsize=(5.5, 4.8))
+    if mode == "re":
+        data = np_compat.real(field)
+        cmap, vmin, vmax, cbar_label = "RdBu_r", -2.0, 2.0, r"$\mathrm{Re}(u)$"
+    else:
+        data = np_compat.abs(field)
+        cmap, vmin, vmax, cbar_label = "viridis", 0.0, 2.0, r"$|u|$"
+    im = ax.imshow(data, extent=extent, origin="lower", cmap=cmap, vmin=vmin, vmax=vmax)
+    ax.plot(
+        np_compat.append(obj_curve[:, 0], obj_curve[0, 0]),
+        np_compat.append(obj_curve[:, 1], obj_curve[0, 1]),
+        color="black" if mode == "re" else "white",
+        linewidth=1.5,
+    )
+    if cloak_curves is not None:
+        xs, ys = cloak_curves
+        for x, y in zip(xs, ys, strict=True):
+            ax.plot(x, y, color="black" if mode == "re" else "white", linewidth=1.0)
+    theta = np_compat.linspace(0.0, 2.0 * math.pi, 200)
+    ax.plot(
+        np_compat.cos(theta),
+        np_compat.sin(theta),
+        "--",
+        color="gray" if mode == "re" else "lightgray",
+        linewidth=0.8,
+        alpha=0.8,
+    )
+    ax.set(xlabel="$x$", ylabel="$y$", title=title)
+    ax.set_aspect("equal")
+    fig.colorbar(im, ax=ax, label=cbar_label, shrink=0.85)
+    fig.tight_layout()
+    fig.savefig(destination, dpi=200)
+    plt.close(fig)
+
+
+def plot_eval_cloak(
+    paths: tuple[Path, ...],
+    /,
+    *,
+    out: Path | None = None,
+    labels: tuple[str, ...] | None = None,
+    reevaluate_shared: bool = True,
+) -> None:
+    """Plot standalone wavefields, shapes, convergence, and 50-object blind distributions."""
+    if not paths:
+        raise ValueError("Provide at least one evaluated cloak directory")
+    out_dir = (
+        out
+        if out is not None
+        else (paths[0] / "plots" if len(paths) == 1 else paths[0].parent / "plots")
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    loaded: list[dict[str, Any]] = []
+    for idx, directory in enumerate(paths):
+        history = json.loads((directory / "optimization_history.json").read_text())
+        summary = json.loads((directory / "summary.json").read_text())
+        npz = np_compat.load(directory / "blind_eval_fields.npz")
+        default_label = (
+            rf"$\alpha_{{\mathrm{{reg}}}}={history['alpha_reg']:g}, N={history['n_modes'] + 1}$"
+        )
+        label = labels[idx] if labels is not None and idx < len(labels) else default_label
+        slug = (
+            f"{directory.parent.name}_{directory.name}"
+            if directory.parent.name.startswith("alpha_reg_")
+            else directory.name
+        )
+        loaded.append({
+            "dir": directory,
+            "slug": slug,
+            "label": label,
+            "history": history,
+            "summary": summary,
+            "npz": {k: npz[k] for k in npz.files},
+            "curves": _curves_from_run(directory, history),
+        })
+
+    ref_npz = loaded[0]["npz"]
+    ref_obj_curve = ref_npz["obj_curve"]
+    ref_extent = ref_npz["extent"]
+    ref_u_bare = ref_npz["u_bare"]
+    ref_shape = (
+        _fit_star_shape_from_curve(ref_obj_curve) if len(loaded) > 1 and reevaluate_shared else None
+    )
+
+    # 1. Bare wavefields
+    _save_wavefield(
+        ref_u_bare,
+        ref_extent,
+        obj_curve=ref_obj_curve,
+        cloak_curves=None,
+        title=r"Bare hidden object ($\mathrm{Re}(u)$)",
+        mode="re",
+        destination=out_dir / "bare_re_u.png",
+    )
+    _save_wavefield(
+        ref_u_bare,
+        ref_extent,
+        obj_curve=ref_obj_curve,
+        cloak_curves=None,
+        title=r"Bare hidden object ($|u|$)",
+        mode="abs",
+        destination=out_dir / "bare_abs_u.png",
+    )
+
+    # 2. Cloaked wavefields & standalone shapes
+    theta = np_compat.linspace(0.0, 2.0 * math.pi, 200)
+    for idx, item in enumerate(loaded):
+        u_cloaked = item["npz"]["u_cloaked"]
+        extent = item["npz"]["extent"]
+        obj_curve = item["npz"]["obj_curve"]
+        if (
+            idx > 0
+            and ref_shape is not None
+            and (
+                obj_curve.shape != ref_obj_curve.shape
+                or float(np_compat.max(np_compat.abs(obj_curve - ref_obj_curve))) > 1e-6
+            )
+        ):
+            history = item["history"]
+            k0 = _parse_complex(history["k"])
+            k1 = _parse_complex(history["k_interior"])
+            lam = float(history.get("transmission_lambda", 1.0))
+            combined = _combine_parameter_shapes(_shape_from_history(history), ref_shape)
+            u_cloaked = _eval_transmission_grid(
+                combined,
+                k0=k0,
+                k1=k1,
+                lam=lam,
+                n_solve=int(history.get("n", 48)),
+                extent=(
+                    float(ref_extent[0]),
+                    float(ref_extent[1]),
+                    float(ref_extent[2]),
+                    float(ref_extent[3]),
+                ),
+                grid_n=ref_u_bare.shape[0],
+            )
+            extent = ref_extent
+            obj_curve = ref_obj_curve
+
+        red = item["summary"].get("blind_red_median_pct")
+        suffix = f", median {red:+.1f}%" if red is not None else ""
+        _save_wavefield(
+            u_cloaked,
+            extent,
+            obj_curve=obj_curve,
+            cloak_curves=item["curves"],
+            title=f"{item['label']}{suffix} ($\\mathrm{{Re}}(u)$)",
+            mode="re",
+            destination=out_dir / f"{item['slug']}_re_u.png",
+        )
+        _save_wavefield(
+            u_cloaked,
+            extent,
+            obj_curve=obj_curve,
+            cloak_curves=item["curves"],
+            title=f"{item['label']}{suffix} ($|u|$)",
+            mode="abs",
+            destination=out_dir / f"{item['slug']}_abs_u.png",
+        )
+
+        # Standalone shape SVG
+        fig, ax = plt.subplots(figsize=(5.0, 5.0))
+        ax.plot(np_compat.cos(theta), np_compat.sin(theta), "--", color="gray", lw=0.9)
+        xs, ys = item["curves"]
+        for x, y in zip(xs, ys, strict=True):
+            ax.fill(x, y, facecolor="#4c72b0", alpha=0.25, edgecolor="#1f4e79", lw=1.2)
+        ax.set(xlim=extent[:2], ylim=extent[2:], xlabel="$x$", ylabel="$y$", title=item["label"])
+        ax.set_aspect("equal")
+        fig.tight_layout()
+        fig.savefig(out_dir / f"{item['slug']}_shape.svg")
+        plt.close(fig)
+
+    # 3. Convergence curve SVG
+    fig, ax = plt.subplots(figsize=(6.0, 4.0))
+    for item in loaded:
+        ax.plot(item["history"]["val_hist"], label=item["label"])
+    ax.set_yscale("log")
+    ax.set(xlabel="Iteration", ylabel="Objective value $J$", title="Optimization convergence")
+    ax.grid(True, which="both", alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_dir / "convergence.svg")
+    plt.close(fig)
+
+    # 4. 50-object blind reduction histogram SVG
+    fig, ax = plt.subplots(figsize=(6.0, 4.0))
+    for item in loaded:
+        reds = item["npz"]["reductions_pct"]
+        med = float(np_compat.median(reds))
+        ax.hist(
+            reds, bins=15, alpha=0.55, edgecolor="black", label=f"{item['label']} (med {med:+.1f}%)"
+        )
+    ax.set(
+        xlabel="Scattering cross-section reduction (%)",
+        ylabel="Count (50 random objects)",
+        title="Blind evaluation distribution",
+    )
+    ax.grid(True, alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_dir / "distribution_histogram.svg")
+    plt.close(fig)
+
+    # 5. Bare vs. cloaked scattering cross-section scatter SVG
+    fig, ax = plt.subplots(figsize=(5.5, 5.0))
+    all_vals = []
+    for item in loaded:
+        bare = item["npz"]["bare_sigmas"]
+        cloaked = item["npz"]["cloaked_sigmas"]
+        all_vals.extend([float(np_compat.max(bare)), float(np_compat.max(cloaked))])
+        ax.scatter(bare, cloaked, alpha=0.75, s=28, label=item["label"])
+    hi = max(all_vals) * 1.05
+    ax.plot(
+        [0.0, hi],
+        [0.0, hi],
+        "--",
+        color="gray",
+        lw=1.0,
+        label=r"$\sigma_{\mathrm{cloaked}} = \sigma_{\mathrm{bare}}$",
+    )
+    ax.set(
+        xlim=(0.0, hi),
+        ylim=(0.0, hi),
+        xlabel=r"Bare cross-section $\sigma_{\mathrm{bare}}$",
+        ylabel=r"Cloaked cross-section $\sigma_{\mathrm{cloaked}}$",
+        title="Bare vs. cloaked scattering cross-section",
+    )
+    ax.grid(True, alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out_dir / "distribution_scatter.svg")
+    plt.close(fig)
