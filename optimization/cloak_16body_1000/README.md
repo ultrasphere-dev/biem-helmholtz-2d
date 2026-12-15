@@ -1,6 +1,6 @@
 # 16-Body Transmission Cloak 1000-Step Comparison
 
-Long-horizon comparison of $\alpha_{\text{reg}} = 0$ (`r16_k25_bb_1000_a0`) vs. $\alpha_{\text{reg}} = 10^{-2}$ (`r16_k25_bb_1000_a1e-2`) at $N - 1 = 15$ ($N = 16$) over 1000 Barzilai–Borwein steps.
+Long-horizon comparison of $\alpha_{\text{reg}} = 0$ (`r16_k25_bb_1000_a0`) vs. $\alpha_{\text{reg}} = 10^{-2}$ (`r16_k25_bb_1000_a1e-2`) at $N = 15$ over 1000 Barzilai–Borwein steps.
 
 ## Supplemental Information (not in JSON)
 - **Hardware:** Miyabi-G (NVIDIA GH200, ~66 min per run; ~3.95 s/step).

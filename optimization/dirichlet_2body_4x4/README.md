@@ -1,12 +1,12 @@
 # 2-Scatterer Dirichlet 4x4 Comparison
 
-2-body sound-soft (Dirichlet) point-field minimization study sweeping $\alpha_{\text{reg}} \in \{0, 10^{-4}, 10^{-2}, 1\}$ and $N - 1 \in \{3, 6, 9, 12\}$ ($N \in \{4, 7, 10, 13\}$).
+2-body sound-soft (Dirichlet) point-field minimization study sweeping $\alpha_{\text{reg}} \in \{0, 10^{-2}, 10^{-1}, 1\}$ and maximum Fourier degree $N \in \{5, 10, 15, 20\}$.
 
 ## Supplemental Information (not in JSON)
-- **Optimizer:** Normalized $W$-metric steepest descent (`barzilai_borwein=False`, `lbfgs=False`), 25 steps, fixed centers (`move_centers=False`), fixed mean radius (`free_radius=False`).
-- **Source run:** Originally `optimization/20261117_165807` (preserved in git history).
+- **Optimizer:** Normalized $W$-metric steepest descent (`barzilai_borwein=False`, `lbfgs=False`), 50 steps, fixed centers (`move_centers=False`), fixed mean radius (`free_radius=False`).
+- **Hardware:** NVIDIA GeForce RTX 4070 SUPER (CUDA).
 - **Reproduce / replace:**
   ```bash
-  uv run biem-helmholtz-2d optimize --objective point --out optimization/dirichlet_2body_4x4
-  uv run biem-helmholtz-2d plot-optimize --path optimization/dirichlet_2body_4x4
+  uv run biem-helmholtz-2d optimize --objective point --n-steps 50 --out optimization/dirichlet_2body_4x4
+  uv run biem-helmholtz-2d plot-optimize --overwrite --path optimization/dirichlet_2body_4x4
   ```

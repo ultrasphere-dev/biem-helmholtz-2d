@@ -70,7 +70,7 @@ def test_optimization(
     }
     for figure in figures:
         text = figure.read_text()
-        assert all(f"N={n_modes + 1}" in text for n_modes in (2, 3, 4))
+        assert all(f"N={n_modes}" in text for n_modes in (2, 3, 4))
         assert all(f"= {alpha}" in text or f"={alpha}" in text for alpha in ("0", "0.1"))
     total_field = tmp_path / "optimized_total_field.svg"
     assert total_field.read_text().count("<image ") == 7

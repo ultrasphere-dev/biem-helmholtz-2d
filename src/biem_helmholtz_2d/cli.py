@@ -97,7 +97,7 @@ def _configuration(
             "target": [[0.5, 2.5]],
             "desired_total_field": 0,
             "n_solve": 256,
-            "mode_counts": (3, 6, 9, 12),
+            "mode_counts": (5, 10, 15, 20),
         }
     elif objective == "cloaking":
         # Equal-area samples on a Fermat spiral in the unit disk.
@@ -210,7 +210,7 @@ def optimize(
     alpha_regs : tuple[float, ...] or None
         Sobolev regularization parameters to sweep.
     mode_counts : tuple[int, ...] or None
-        Fourier mode counts ``N - 1`` to sweep; defaults depend on the objective.
+        Maximum Fourier degrees ``N`` to sweep; defaults depend on the objective.
     move_centers : bool
         Allow scatterer centers to move within disk-clearance bounds.
     free_radius : bool
@@ -243,7 +243,7 @@ def optimize(
     alphas = (
         alpha_regs
         if alpha_regs is not None
-        else ((0, 1e-3, 1e-2, 1e-1) if objective == "cloak16" else (0, 1, 1e-2, 1e-4))
+        else ((0, 1e-3, 1e-2, 1e-1) if objective == "cloak16" else (0, 1e-2, 1e-1, 1))
     )
     for alpha_reg in alphas:
         for n_modes in modes:

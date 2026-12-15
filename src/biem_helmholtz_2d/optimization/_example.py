@@ -1133,7 +1133,7 @@ def example_optimization_plot(path: Path, /, *, overwrite: bool = False) -> None
     alphas = sorted({history["alpha_reg"] for _, history, _, _ in runs})
     modes = sorted({history["n_modes"] for _, history, _, _ in runs})
     colors = {mode: f"C{i % 10}" for i, mode in enumerate(modes)}
-    handles = [plt.Line2D([], [], color=colors[mode], label=f"$N={mode + 1}$") for mode in modes]
+    handles = [plt.Line2D([], [], color=colors[mode], label=f"$N={mode}$") for mode in modes]
     n_bodies = max(
         np_compat
         .asarray(history["final_parameters"]["cos_coefs"])
@@ -1236,7 +1236,7 @@ def example_optimization_plot(path: Path, /, *, overwrite: bool = False) -> None
                     if col == 0:
                         ax.set_ylabel(rf"$\alpha_{{\mathrm{{reg}}}}={alpha:g}$")
                     if row == len(alphas) - 1:
-                        ax.set_xlabel(f"$N={mode + 1}$")
+                        ax.set_xlabel(f"$N={mode}$")
             fig.suptitle("Optimized scatterer boundaries")
             fig.tight_layout(rect=(0, 0, 1, 0.96))
         fig.savefig(destination)
@@ -1395,7 +1395,7 @@ def example_optimization_plot(path: Path, /, *, overwrite: bool = False) -> None
                     color="yellow",
                     markersize=8 if len(targets) == 1 else 4,
                 )
-            ax.set_title(rf"$\alpha={history['alpha_reg']:g}, N={history['n_modes'] + 1}$")
+            ax.set_title(rf"$\alpha={history['alpha_reg']:g}, N={history['n_modes']}$")
             if column == 0:
                 ax.set_ylabel("y-coordinate")
             if index + columns >= len(fields):
@@ -1738,7 +1738,7 @@ def plot_eval_cloak(
         summary = json.loads((directory / "summary.json").read_text())
         npz = np_compat.load(directory / "blind_eval_fields.npz")
         default_label = (
-            rf"$\alpha_{{\mathrm{{reg}}}}={history['alpha_reg']:g}, N={history['n_modes'] + 1}$"
+            rf"$\alpha_{{\mathrm{{reg}}}}={history['alpha_reg']:g}, N={history['n_modes']}$"
         )
         label = labels[idx] if labels is not None and idx < len(labels) else default_label
         slug = (
