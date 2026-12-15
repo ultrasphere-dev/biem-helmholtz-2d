@@ -1489,7 +1489,7 @@ def _eval_transmission_grid(
     )
     xs = np_compat.linspace(extent[0], extent[1], grid_n, dtype=np_compat.float64)
     ys = np_compat.linspace(extent[2], extent[3], grid_n, dtype=np_compat.float64)
-    gx, gy = np_compat.meshgrid(xs, ys, indexing="xy")
+    gx, gy = np_compat.meshgrid(xs, ys, indexing="ij")
     pts = np_compat.stack([gx.ravel(), gy.ravel()], axis=-1)
     # Classify interior points per body using polar radius of each star-shaped body.
     dx = pts[:, None, 0] - shape.center[None, :, 0]
@@ -1686,7 +1686,7 @@ def _save_wavefield(
     else:
         data = np_compat.abs(field)
         cmap, vmin, vmax, cbar_label = "viridis", 0.0, 2.0, r"$|u|$"
-    im = ax.imshow(data, extent=extent, origin="lower", cmap=cmap, vmin=vmin, vmax=vmax)
+    im = ax.imshow(data.T, extent=extent, origin="lower", cmap=cmap, vmin=vmin, vmax=vmax)
     ax.plot(
         np_compat.append(obj_curve[:, 0], obj_curve[0, 0]),
         np_compat.append(obj_curve[:, 1], obj_curve[0, 1]),
