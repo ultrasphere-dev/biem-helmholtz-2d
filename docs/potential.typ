@@ -84,7 +84,7 @@
   )
   $
 ] <bie-original>
-#theorem[Indirect transmission BIE @kress_transmission_1978][
+#theorem[Indirect transmission BIE][
   Let $(Omega_a)_(a in I)$ be bounded open sets satisfying $forall a, b in I, a != b. overline(Omega_a) inter overline(Omega_b) = emptyset$ with connected $C^2$ boundaries $(Gamma_a)_(a in I)$.
   Let $Omega := union_(a in I) Omega_a$, $Gamma := union_(a in I) Gamma_a$, and $k_0, k_1, lambda > 0$.
   Consider the transmission problem for $u_0 in C^2(outomega) inter C^1(RR^2 without Omega)$ and $u_1 in C^2(Omega) inter C^1(overline(Omega))$:

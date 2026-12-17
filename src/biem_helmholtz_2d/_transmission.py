@@ -137,7 +137,7 @@ def scattering_transmission(
     n: int,
 ) -> NystromInterpolant:
     r"""
-    Solve the indirect Kress--Roach transmission BIE for disjoint penetrable bodies.
+    Solve the indirect transmission BIE for disjoint penetrable bodies.
 
     Returns the coupled density $(\phi, \psi)$ of shape ``(..., *batch, 2 * C)``,
     where ``density[..., :C]`` is $\phi$ and ``density[..., C:]`` is $\psi$.
