@@ -32,6 +32,12 @@ from biem_helmholtz_2d._transmission import (
     transmission_field_objective_derivative,
 )
 from biem_helmholtz_2d.optimization._shape import ParameterShape
+from biem_helmholtz_2d.optimization._style import (
+    CUD_COLORS,
+    CUD_HATCHES,
+    CUD_MARKERS,
+    cud_line_style,
+)
 
 
 def project_coefficients(
@@ -1127,7 +1133,7 @@ def _plot_coefficients_per_scatterer(
     runs: list[tuple[Path, dict[str, Any], tuple[list[Any], list[Any]], dict[str, Any] | None]],
     *,
     alphas: list[float],
-    colors: dict[int, str],
+    mode_indices: dict[int, int],
     handles: list[Any],
     n_bodies: int,
     max_cols: int,
@@ -1178,20 +1184,28 @@ def _plot_coefficients_per_scatterer(
                 if cos.ndim == 1:
                     cos, sin = cos[None, :], sin[None, :]
                 frequencies = range(1, sin.shape[1] + 1)
+                style = cud_line_style(
+                    mode_indices[history["n_modes"]],
+                    total=len(mode_indices),
+                    sparse_first=True,
+                    with_marker=True,
+                )
                 for body in range(cos.shape[0]):
                     cos_mag = np_compat.abs(cos[body, 1:])
                     sin_mag = np_compat.abs(sin[body])
                     axes[2 * body, column].semilogy(
                         frequencies,
                         np_compat.where(cos_mag > 0, cos_mag, np_compat.nan),
-                        "o-",
-                        color=colors[history["n_modes"]],
+                        **style,
+                        linewidth=1.5,
+                        markersize=4.0,
                     )
                     axes[2 * body + 1, column].semilogy(
                         frequencies,
                         np_compat.where(sin_mag > 0, sin_mag, np_compat.nan),
-                        "o-",
-                        color=colors[history["n_modes"]],
+                        **style,
+                        linewidth=1.5,
+                        markersize=4.0,
                     )
             axes[0, column].set_title(rf"$\alpha = {alpha:g}$")
             axes[-1, column].set_xlabel("Fourier mode $m$")
@@ -1203,7 +1217,7 @@ def _plot_coefficients_per_scatterer(
         for row in range(2 * n_bodies):
             if math.isfinite(row_mins[row]) and row_maxs[row] > 0:
                 axes[row, 0].set_ylim(row_mins[row] * 0.5, row_maxs[row] * 2.0)
-        fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+        fig.legend(handles=handles, loc="lower center", ncols=len(handles), handlelength=2.8)
         fig.tight_layout(rect=(0, 0.05, 1, 1.0))
         fig.savefig(destination)
         plt.close(fig)
@@ -1242,8 +1256,29 @@ def example_optimization_plot(
 
     alphas = sorted({history["alpha_reg"] for _, history, _, _ in runs})
     modes = sorted({history["n_modes"] for _, history, _, _ in runs})
-    colors = {mode: f"C{i % 10}" for i, mode in enumerate(modes)}
-    handles = [plt.Line2D([], [], color=colors[mode], label=f"$N={mode}$") for mode in modes]
+    n_modes_total = len(modes)
+    mode_indices = {mode: i for i, mode in enumerate(modes)}
+    shape_handles = [
+        plt.Line2D(
+            [],
+            [],
+            **cud_line_style(i, total=n_modes_total, sparse_first=True, with_marker=False),
+            linewidth=1.6,
+            label=f"$N={mode}$",
+        )
+        for i, mode in enumerate(modes)
+    ]
+    marker_handles = [
+        plt.Line2D(
+            [],
+            [],
+            **cud_line_style(i, total=n_modes_total, sparse_first=True, with_marker=True),
+            linewidth=1.6,
+            markersize=4.5,
+            label=f"$N={mode}$",
+        )
+        for i, mode in enumerate(modes)
+    ]
     n_bodies = max(
         np_compat
         .asarray(history["final_parameters"]["cos_coefs"])
@@ -1287,8 +1322,14 @@ def example_optimization_plot(
                 for _, history, (xs, ys), _ in runs:
                     if history["alpha_reg"] != alpha:
                         continue
+                    style = cud_line_style(
+                        mode_indices[history["n_modes"]],
+                        total=n_modes_total,
+                        sparse_first=True,
+                        with_marker=False,
+                    )
                     for x, y in zip(xs, ys, strict=True):
-                        ax.plot(x, y, color=colors[history["n_modes"]])
+                        ax.plot(x, y, **style, linewidth=1.6)
                 history = next(h for _, h, _, _ in runs if h["alpha_reg"] == alpha)
                 targets = history.get("target")
                 if targets is None:
@@ -1319,7 +1360,12 @@ def example_optimization_plot(
                 ax.set_aspect("equal")
             for ax in axes.flat[count:]:
                 ax.set_visible(False)
-            fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+            fig.legend(
+                handles=shape_handles,
+                loc="lower center",
+                ncols=len(shape_handles),
+                handlelength=2.8,
+            )
             fig.tight_layout(rect=(0, legend_pad, 1, 1.0), h_pad=1.6)
             fig.savefig(destination)
             plt.close(fig)
@@ -1353,11 +1399,11 @@ def example_optimization_plot(
                         np_compat.cos(theta),
                         np_compat.sin(theta),
                         "--",
-                        color="gray",
-                        linewidth=0.8,
+                        color="#4d4d4d",
+                        linewidth=0.9,
                     )
                     for x, y in zip(xs, ys, strict=True):
-                        ax.fill(x, y, facecolor="#4c72b0", alpha=0.25, edgecolor="#1f4e79", lw=1.0)
+                        ax.fill(x, y, facecolor="#cccccc", edgecolor="black", lw=1.1)
                     ax.set(xlim=extent[:2], ylim=extent[2:])
                     ax.set_aspect("equal")
                     if row == 0:
@@ -1393,9 +1439,14 @@ def example_optimization_plot(
                 ax.semilogy(
                     range(1, sin.shape[1] + 1),
                     np_compat.where(rms > 0, rms, np_compat.nan),
-                    "o-",
-                    markersize=3.5,
-                    color=colors[history["n_modes"]],
+                    **cud_line_style(
+                        mode_indices[history["n_modes"]],
+                        total=n_modes_total,
+                        sparse_first=True,
+                        with_marker=True,
+                    ),
+                    linewidth=1.5,
+                    markersize=4.2,
                 )
             ax.set_title(rf"$\alpha = {alpha:g}$")
             if row == grid_rows - 1:
@@ -1405,7 +1456,12 @@ def example_optimization_plot(
             ax.grid(True, which="both", alpha=0.25)
         for ax in axes.flat[count:]:
             ax.set_visible(False)
-        fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+        fig.legend(
+            handles=marker_handles,
+            loc="lower center",
+            ncols=len(marker_handles),
+            handlelength=2.8,
+        )
         fig.tight_layout(rect=(0, legend_pad, 1, 1.0))
         fig.savefig(destination)
         plt.close(fig)
@@ -1415,8 +1471,8 @@ def example_optimization_plot(
             path,
             runs,
             alphas=alphas,
-            colors=colors,
-            handles=handles,
+            mode_indices=mode_indices,
+            handles=marker_handles,
             n_bodies=n_bodies,
             max_cols=max_cols,
             overwrite=overwrite,
@@ -1438,7 +1494,14 @@ def example_optimization_plot(
             ax = axes[row, col]
             for _, history, _, _ in runs:
                 if history["alpha_reg"] == alpha:
-                    ax.plot(history["val_hist"], color=colors[history["n_modes"]])
+                    m_idx = mode_indices[history["n_modes"]]
+                    ax.plot(
+                        history["val_hist"],
+                        **cud_line_style(
+                            m_idx, total=n_modes_total, sparse_first=True, with_marker=False
+                        ),
+                        linewidth=1.7,
+                    )
             ax.set_yscale(
                 "log"
                 if all(min(y) > 0 for line in ax.lines if (y := line.get_ydata()).size)
@@ -1452,7 +1515,12 @@ def example_optimization_plot(
             ax.grid(True, which="both", alpha=0.25)
         for ax in axes.flat[count:]:
             ax.set_visible(False)
-        fig.legend(handles=handles, loc="lower center", ncols=len(handles))
+        fig.legend(
+            handles=shape_handles,
+            loc="lower center",
+            ncols=len(shape_handles),
+            handlelength=2.8,
+        )
         fig.tight_layout(rect=(0, legend_pad, 1, 1.0))
         fig.savefig(destination)
         plt.close(fig)
@@ -1960,10 +2028,10 @@ def plot_eval_cloak(
 
         # Standalone shape SVG
         fig, ax = plt.subplots(figsize=(5.0, 5.0))
-        ax.plot(np_compat.cos(theta), np_compat.sin(theta), "--", color="gray", lw=0.9)
+        ax.plot(np_compat.cos(theta), np_compat.sin(theta), "--", color="#4d4d4d", lw=1.0)
         xs, ys = item["curves"]
         for x, y in zip(xs, ys, strict=True):
-            ax.fill(x, y, facecolor="#4c72b0", alpha=0.25, edgecolor="#1f4e79", lw=1.2)
+            ax.fill(x, y, facecolor="#cccccc", edgecolor="black", lw=1.4)
         ax.set(xlim=extent[:2], ylim=extent[2:], xlabel="$x$", ylabel="$y$")
         ax.set_aspect("equal")
         fig.tight_layout()
@@ -1972,25 +2040,37 @@ def plot_eval_cloak(
 
     # 3. Convergence curve SVG
     fig, ax = plt.subplots(figsize=(6.0, 4.0))
-    for item in loaded:
-        ax.plot(item["history"]["val_hist"], label=item["label"])
+    n_loaded = len(loaded)
+    for idx, item in enumerate(loaded):
+        ax.plot(
+            item["history"]["val_hist"],
+            **cud_line_style(idx, total=n_loaded, sparse_first=False, with_marker=False),
+            linewidth=1.8,
+            label=item["label"],
+        )
     ax.set_yscale("log")
     ax.set(xlabel="Iteration", ylabel="Objective value $J$")
     ax.grid(True, which="both", alpha=0.25)
-    ax.legend()
+    ax.legend(handlelength=2.8)
     fig.tight_layout()
     fig.savefig(out_dir / "convergence.svg")
     plt.close(fig)
 
     # 4. 50-object blind reduction histogram SVG
     fig, ax = plt.subplots(figsize=(6.0, 4.0))
-    for item in loaded:
+    all_reds = np_compat.concatenate([item["npz"]["reductions_pct"] for item in loaded])
+    lo, hi = float(np_compat.min(all_reds)), float(np_compat.max(all_reds))
+    n_bins = 15 if len(loaded) == 1 else 30
+    bin_edges = np_compat.linspace(lo, hi, n_bins + 1) if hi > lo else n_bins
+    for idx, item in enumerate(loaded):
         reds = item["npz"]["reductions_pct"]
         med = float(np_compat.median(reds))
         ax.hist(
             reds,
-            bins=15,
-            alpha=0.55,
+            bins=bin_edges,
+            alpha=0.65,
+            color=CUD_COLORS[idx % len(CUD_COLORS)],
+            hatch=CUD_HATCHES[idx % len(CUD_HATCHES)],
             edgecolor="black",
             label=f"{item['label']} (median {med:+.1f}%)",
         )
@@ -2007,11 +2087,21 @@ def plot_eval_cloak(
     # 5. Bare vs. cloaked scattering cross-section scatter SVG
     fig, ax = plt.subplots(figsize=(5.5, 5.0))
     all_vals = []
-    for item in loaded:
+    for idx, item in enumerate(loaded):
         bare = item["npz"]["bare_sigmas"]
         cloaked = item["npz"]["cloaked_sigmas"]
         all_vals.extend([float(np_compat.max(bare)), float(np_compat.max(cloaked))])
-        ax.scatter(bare, cloaked, alpha=0.75, s=28, label=item["label"])
+        ax.scatter(
+            bare,
+            cloaked,
+            alpha=0.8,
+            s=32,
+            color=CUD_COLORS[idx % len(CUD_COLORS)],
+            marker=CUD_MARKERS[idx % len(CUD_MARKERS)],
+            edgecolors="black",
+            linewidths=0.4,
+            label=item["label"],
+        )
     hi = max(all_vals) * 1.05
     ax.plot(
         [0.0, hi],

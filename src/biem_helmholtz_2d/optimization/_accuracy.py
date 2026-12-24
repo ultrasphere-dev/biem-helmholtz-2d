@@ -31,6 +31,7 @@ from biem_helmholtz_2d._objective import (
     field_objective_derivative,
 )
 from biem_helmholtz_2d.optimization._shape import ParameterShape
+from biem_helmholtz_2d.optimization._style import cud_line_style
 
 
 def example_accuracy(
@@ -293,20 +294,28 @@ def example_accuracy_plot(path: Path, /) -> None:
 
     def error_plot(values: Any, reference: Any, destination: Path) -> None:
         fig, ax = plt.subplots()
-        for solve, row in zip(n_solve, values, strict=True):
+        n_series = len(n_solve)
+        for idx, (solve, row) in enumerate(zip(n_solve, values, strict=True)):
             samples = sorted(zip(n_quad, row, strict=True), key=lambda sample: sample[0])
             orders, sampled_values = zip(*samples, strict=True)
             errors = np_compat.abs(np_compat.asarray(sampled_values) - reference)
             if errors.ndim > 1:
                 errors = np_compat.max(errors, axis=tuple(range(1, errors.ndim)))
-            ax.loglog(orders, np_compat.maximum(errors, 1e-300), "o-", label=f"n = {solve}")
+            ax.loglog(
+                orders,
+                np_compat.maximum(errors, 1e-300),
+                **cud_line_style(idx, total=n_series, sparse_first=True, with_marker=True),
+                linewidth=1.5,
+                markersize=4.5,
+                label=f"n = {solve}",
+            )
         ticks = sorted(set(n_quad))
         ax.set_xticks(ticks, [str(n) for n in ticks])
         ax.xaxis.set_minor_locator(NullLocator())
         ax.set_xlabel(r"Integration parameter $n$ ($2n-1$ nodes)")
         ax.set_ylabel("Absolute difference from reference")
         ax.grid(True, which="both", alpha=0.3)
-        ax.legend(title="Solve parameter")
+        ax.legend(title="Solve parameter", handlelength=2.8)
         fig.tight_layout()
         fig.savefig(destination)
         plt.close(fig)
@@ -338,7 +347,9 @@ def example_accuracy_plot(path: Path, /) -> None:
             np_compat.maximum(
                 np_compat.abs(central[:, index] - derivative_reference[index]), 1e-300
             ),
-            "o-",
+            **cud_line_style(0, total=1, with_marker=True),
+            linewidth=1.5,
+            markersize=4.5,
         )
         ax.set_xlabel(r"Finite-difference step size $h$")
         ax.set_ylabel("Absolute difference from reference adjoint")
@@ -394,7 +405,8 @@ def _legacy_accuracy_plot(data: dict[str, Any], path: Path, /) -> None:
         ("objective_derivative_error", "Objective shape derivative (adjoint)"),
     )
     for axis, (key, title) in zip(axes, metrics, strict=True):
-        for solve in n_solve:
+        n_series = len(n_solve)
+        for idx, solve in enumerate(n_solve):
             records = sorted(
                 (row for row in data["records"] if row["n_solve"] == solve),
                 key=lambda row: row["n_quad"],
@@ -402,7 +414,9 @@ def _legacy_accuracy_plot(data: dict[str, Any], path: Path, /) -> None:
             axis.loglog(
                 [row["n_quad"] for row in records],
                 [max(row[key], 1e-300) for row in records],
-                "o-",
+                **cud_line_style(idx, total=n_series, sparse_first=True, with_marker=True),
+                linewidth=1.5,
+                markersize=4.5,
                 label=f"solve n={solve}",
             )
         values = sorted(set(n_quad))
