@@ -52,7 +52,8 @@ def test_optimization(
             ]
             sin = xp.asarray(history["final_parameters"]["sin_coefs"], dtype=dtype, device=device)
             assert cos.shape == (n_scatterers, n_modes)
-            assert bool(xp.all(xp.sum(xp.sqrt(cos**2 + sin**2), axis=-1) <= 1 + 1e-12))
+            assert history["r_min"] == pytest.approx(0.1)
+            assert bool(xp.all(xp.sum(xp.sqrt(cos**2 + sin**2), axis=-1) <= 0.9 + 1e-12))
             if n_modes == 3:
                 parameters.append(xp.stack([cos, sin]))
         (path / "old-plot.svg").write_text("preserve")
@@ -66,24 +67,31 @@ def test_optimization(
         "optimized_shape.svg",
         "optimized_coefficients.svg",
         "optimization_history.svg",
-        "optimized_total_field.svg",
+        "optimized_total_field_part1.svg",
+        "optimized_total_field_part2.svg",
     }
-    for figure in figures:
+    for figure in (
+        tmp_path / "optimized_shape.svg",
+        tmp_path / "optimized_coefficients.svg",
+        tmp_path / "optimization_history.svg",
+    ):
         text = figure.read_text()
         assert all(f"N={n_modes}" in text for n_modes in (2, 3, 4))
         assert all(f"= {alpha}" in text or f"={alpha}" in text for alpha in ("0", "0.1"))
-    total_field = tmp_path / "optimized_total_field.svg"
-    assert total_field.read_text().count("<image ") == 7
-    existing = {figure: figure.read_bytes() for figure in figures if figure != total_field}
-    total_field.unlink()
+    total_field_1 = tmp_path / "optimized_total_field_part1.svg"
+    total_field_2 = tmp_path / "optimized_total_field_part2.svg"
+    assert total_field_1.read_text().count("<image ") == 5
+    assert total_field_2.read_text().count("<image ") == 3
+    existing = {figure: figure.read_bytes() for figure in figures if figure != total_field_1}
+    total_field_1.unlink()
     app(
-        ["plot-optimize", "--path", str(tmp_path)],
+        ["plot-optimize", "--path", str(tmp_path), "--per-scatterer"],
         exit_on_error=False,
         result_action="return_value",
     )
-    assert total_field.is_file()
+    assert total_field_1.is_file()
     assert all(figure.read_bytes() == contents for figure, contents in existing.items())
-    coefficients = (tmp_path / "optimized_coefficients.svg").read_text()
+    coefficients = (tmp_path / "optimized_coefficients_per_scatterer.svg").read_text()
     for body in range(n_scatterers):
         assert all(
             f"Body {body + 1}: $|{component}_m|$" in coefficients for component in ("a", "b")

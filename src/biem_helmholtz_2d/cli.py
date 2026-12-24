@@ -98,6 +98,7 @@ def _configuration(
             "desired_total_field": 0,
             "n_solve": 256,
             "mode_counts": (5, 10, 15, 20),
+            "r_min": 0.1,
         }
     elif objective == "cloaking":
         # Equal-area samples on a Fermat spiral in the unit disk.
@@ -116,6 +117,7 @@ def _configuration(
             "desired_total_field": 0,
             "n_solve": 200,
             "mode_counts": (5, 10, 20),
+            "r_min": 0.1,
         }
     elif objective == "cloak16":
         n_targets = 48
@@ -180,6 +182,7 @@ def optimize(
     mode_counts: tuple[int, ...] | None = None,
     move_centers: bool = False,
     free_radius: bool = False,
+    r_min: float | None = None,
     k_interior: float | None = None,
     transmission_lambda: float = 1.0,
     barzilai_borwein: bool = False,
@@ -215,6 +218,8 @@ def optimize(
         Allow scatterer centers to move within disk-clearance bounds.
     free_radius : bool
         Allow each scatterer's mean radius to vary within positivity bounds.
+    r_min : float or None
+        Strict positive lower bound on each radial profile; defaults depend on the objective.
     k_interior : float or None
         Interior wavenumber for transmission scattering; None uses Dirichlet.
     transmission_lambda : float
@@ -237,6 +242,8 @@ def optimize(
         else pathlib.Path(f"optimization/{datetime.now().strftime('%Y%m%d_%H%M%S')}")
     )
     config = _configuration(objective, device=device, target=target, far_angles=far_angles)
+    if r_min is not None:
+        config["r_min"] = r_min
     n_solve = config.pop("n_solve")
     modes = mode_counts if mode_counts is not None else config.pop("mode_counts")
     config.pop("mode_counts", None)
@@ -311,6 +318,7 @@ def accuracy(
 
     """
     config = _configuration(objective, device=device, target=target, far_angles=far_angles)
+    config.pop("r_min", None)
     default_solve = config.pop("n_solve")
     n_modes = max(config.pop("mode_counts"))
     default_values = [2**power for power in range(1, default_solve.bit_length())]
@@ -359,6 +367,8 @@ def plot_optimize(
     *,
     path: pathlib.Path | None = None,
     overwrite: bool = False,
+    max_cols: int = 2,
+    per_scatterer: bool = False,
     verbose: bool = False,
 ) -> None:
     """
@@ -370,6 +380,10 @@ def plot_optimize(
         Directory to search; defaults to optimization/.
     overwrite : bool
         Regenerate existing SVG figures.
+    max_cols : int
+        Maximum number of subplot columns per figure.
+    per_scatterer : bool
+        Also save per-scatterer Fourier coefficient plots.
     verbose : bool
         Enable debug logging.
 
@@ -387,7 +401,9 @@ def plot_optimize(
             group = group.parent
         groups.add(group)
     for group in sorted(groups):
-        example_optimization_plot(group, overwrite=overwrite)
+        example_optimization_plot(
+            group, overwrite=overwrite, max_cols=max_cols, per_scatterer=per_scatterer
+        )
         LOG.info("Plotted %s", group)
 
 

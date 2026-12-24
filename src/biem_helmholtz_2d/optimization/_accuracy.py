@@ -290,9 +290,8 @@ def example_accuracy_plot(path: Path, /) -> None:
         return
     settings = data["settings"]
     n_solve, n_quad = settings["n_solve"], settings["n_quad"]
-    reference_label = f"reference: solve and integration $n={settings['n_reference']}$"
 
-    def error_plot(values: Any, reference: Any, title: str, destination: Path) -> None:
+    def error_plot(values: Any, reference: Any, destination: Path) -> None:
         fig, ax = plt.subplots()
         for solve, row in zip(n_solve, values, strict=True):
             samples = sorted(zip(n_quad, row, strict=True), key=lambda sample: sample[0])
@@ -306,7 +305,6 @@ def example_accuracy_plot(path: Path, /) -> None:
         ax.xaxis.set_minor_locator(NullLocator())
         ax.set_xlabel(r"Integration parameter $n$ ($2n-1$ nodes)")
         ax.set_ylabel("Absolute difference from reference")
-        ax.set_title(f"{title}\n({reference_label})")
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(title="Solve parameter")
         fig.tight_layout()
@@ -321,23 +319,17 @@ def example_accuracy_plot(path: Path, /) -> None:
     field_values = np_compat.asarray(field_values["real"]) + 1j * np_compat.asarray(
         field_values["imag"]
     )
-    title = (
-        "Maximum scattered-field difference over targets"
-        if field_reference.size > 1
-        else "Scattered-field difference at the target"
-    )
-    error_plot(field_values, field_reference, title, path / "scattered_field.svg")
+    error_plot(field_values, field_reference, path / "scattered_field.svg")
     derivative_reference = np_compat.asarray(data["derivative"]["reference"])
     derivative_values = np_compat.asarray(data["derivative"]["values"])
     central = np_compat.asarray(data["central_difference"]["values"])
-    cases = (("highest_mode", "highest Fourier mode"), ("random", "random perturbation"))
-    for index, (case, case_label) in enumerate(cases):
+    cases = ("highest_mode", "random")
+    for index, case in enumerate(cases):
         directory = path / case
         directory.mkdir(exist_ok=True)
         error_plot(
             derivative_values[..., index],
             derivative_reference[index],
-            f"Objective-derivative difference: {case_label}",
             directory / "shape_derivative.svg",
         )
         fig, ax = plt.subplots()
@@ -350,7 +342,6 @@ def example_accuracy_plot(path: Path, /) -> None:
         )
         ax.set_xlabel(r"Finite-difference step size $h$")
         ax.set_ylabel("Absolute difference from reference adjoint")
-        ax.set_title(f"Central-difference validation: {case_label}\n({reference_label})")
         ax.grid(True, which="major", alpha=0.3)
         ax.grid(True, which="minor", alpha=0.1)
         fig.tight_layout()
