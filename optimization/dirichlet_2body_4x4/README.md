@@ -3,7 +3,7 @@
 2-body sound-soft (Dirichlet) point-field minimization study sweeping $\alpha_{\text{reg}} \in \{0, 10^{-2}, 10^{-1}, 1\}$ and maximum Fourier degree $N \in \{5, 10, 15, 20\}$.
 
 ## Supplemental Information (not in JSON)
-- **Optimizer:** Normalized $W$-metric steepest descent (`barzilai_borwein=False`, `lbfgs=False`), 50 steps, fixed centers (`move_centers=False`), fixed mean radius (`free_radius=False`).
+- **Optimizer:** Normalized $W$-metric steepest descent (`barzilai_borwein=False`, `lbfgs=False`), 50 steps, fixed centers (`move_centers=False`), fixed mean radius (`free_radius=False`), radial lower bound $r_{\min} = \delta = 0.1$ ($\sum_m \sqrt{a_m^2 + b_m^2} \le 0.9$).
 - **Hardware:** NVIDIA GeForce RTX 4070 SUPER (CUDA).
 - **Reproduce / replace:**
   ```bash
