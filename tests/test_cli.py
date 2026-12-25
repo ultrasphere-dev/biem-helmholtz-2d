@@ -101,7 +101,7 @@ def test_accuracy_and_plot(
         None if expected_angles is None else list(expected_angles)
     )
     assert data["total_field"]["extent"] == pytest.approx(
-        [-5, 5, -3, 3.5] if objective == "point" else [-5.7, 5.7, -6.2, 6.2]
+        [-5, 5, -3, 3] if objective == "point" else [-5.7, 5.7, -6.2, 6.2]
     )
     assert len(data["central_difference"]["steps"]) == 7
     assert len(data["central_difference"]["values"]) == 7
@@ -126,7 +126,7 @@ def test_accuracy_and_plot(
 def test_configurations() -> None:
     point = _configuration("point", device=Device("cpu"), target=None)
     cloak = _configuration("cloaking", device=Device("cpu"), target=None)
-    assert point["target"].tolist() == [[0.5, 2.5]]
+    assert point["target"].tolist() == [[0.0, 1.5]]
     assert point["r_min"] == pytest.approx(0.1)
     assert cloak["r_min"] == pytest.approx(0.1)
     centers, targets = cloak["centers"], cloak["target"]

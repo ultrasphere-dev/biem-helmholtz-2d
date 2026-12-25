@@ -958,8 +958,6 @@ def example_optimization(
                         f"Optimization stopped early: {fallback_exc}", RuntimeWarning, stacklevel=2
                     )
                     break
-            elif not evolved:
-                raise
             else:
                 warnings.warn(f"Optimization stopped early: {exc}", RuntimeWarning, stacklevel=2)
                 break
@@ -1225,6 +1223,20 @@ def _plot_coefficients_per_scatterer(
         plt.close(fig)
 
 
+def _format_alpha_math(alpha: float, /) -> str:
+    """Format a regularization parameter for LaTeX math labels."""
+    if alpha == 0:
+        return "0"
+    exp = math.log10(abs(alpha))
+    if abs(exp - round(exp)) < 1e-9:
+        e = round(exp)
+        return "1" if e == 0 else f"10^{{{e}}}"
+    inv_sqrt = round(1.0 / math.sqrt(abs(alpha)))
+    if inv_sqrt >= 2 and abs(alpha - 1.0 / (inv_sqrt * inv_sqrt)) < 1e-9:
+        return rf"1/{inv_sqrt}^2"
+    return f"{alpha:g}"
+
+
 def example_optimization_plot(
     path: Path,
     /,
@@ -1304,7 +1316,9 @@ def example_optimization_plot(
     count = len(alphas)
     grid_cols = min(count, max_cols)
     grid_rows = math.ceil(count / grid_cols)
-    legend_pad = 0.14 if grid_rows == 1 else 0.07
+    legend_pad = 0.14 if grid_rows == 1 else (0.07 if grid_rows == 2 else 0.055)
+    row_height_shape = 3.3 if grid_rows <= 2 else 2.75
+    row_height_line = 2.9 if grid_rows <= 2 else 2.75
 
     # 1. Optimized shapes
     if n_bodies <= 2:
@@ -1313,7 +1327,7 @@ def example_optimization_plot(
             fig, axes = plt.subplots(
                 grid_rows,
                 grid_cols,
-                figsize=(4.0 * grid_cols, max(3.6, 3.3 * grid_rows)),
+                figsize=(4.2 * grid_cols, max(3.6, row_height_shape * grid_rows)),
                 sharex=True,
                 sharey=True,
                 squeeze=False,
@@ -1353,7 +1367,7 @@ def example_optimization_plot(
                 ax.set(
                     xlim=extent[:2],
                     ylim=extent[2:],
-                    title=rf"$\alpha = {alpha:g}$",
+                    title=rf"$\alpha = {_format_alpha_math(alpha)}$",
                 )
                 if row == grid_rows - 1:
                     ax.set_xlabel("x-coordinate")
@@ -1411,7 +1425,7 @@ def example_optimization_plot(
                     if row == 0:
                         ax.set_title(f"$N = {mode}$")
                     if col == 0:
-                        ax.set_ylabel(rf"$\alpha = {alpha:g}$")
+                        ax.set_ylabel(rf"$\alpha = {_format_alpha_math(alpha)}$")
             fig.tight_layout()
             fig.savefig(destination)
             plt.close(fig)
@@ -1422,7 +1436,7 @@ def example_optimization_plot(
         fig, axes = plt.subplots(
             grid_rows,
             grid_cols,
-            figsize=(4.0 * grid_cols, max(3.6, 2.9 * grid_rows)),
+            figsize=(4.0 * grid_cols, max(3.6, row_height_line * grid_rows)),
             sharex=True,
             sharey=True,
             squeeze=False,
@@ -1450,7 +1464,7 @@ def example_optimization_plot(
                     linewidth=1.5,
                     markersize=4.2,
                 )
-            ax.set_title(rf"$\alpha = {alpha:g}$")
+            ax.set_title(rf"$\alpha = {_format_alpha_math(alpha)}$")
             if row == grid_rows - 1:
                 ax.set_xlabel("Fourier mode $m$")
             if col == 0:
@@ -1486,7 +1500,7 @@ def example_optimization_plot(
         fig, axes = plt.subplots(
             grid_rows,
             grid_cols,
-            figsize=(4.0 * grid_cols, max(3.6, 2.9 * grid_rows)),
+            figsize=(4.0 * grid_cols, max(3.6, row_height_line * grid_rows)),
             sharex=True,
             sharey=True,
             squeeze=False,
@@ -1509,7 +1523,7 @@ def example_optimization_plot(
                 if all(min(y) > 0 for line in ax.lines if (y := line.get_ydata()).size)
                 else "symlog"
             )
-            ax.set_title(rf"$\alpha = {alpha:g}$")
+            ax.set_title(rf"$\alpha = {_format_alpha_math(alpha)}$")
             if row == grid_rows - 1:
                 ax.set_xlabel("Iteration")
             if col == 0:
@@ -1558,7 +1572,10 @@ def example_optimization_plot(
             fig, axes = plt.subplots(
                 len(alphas),
                 len(mode_chunk),
-                figsize=(3.8 * len(mode_chunk) + 0.6, 2.35 * len(alphas)),
+                figsize=(
+                    3.8 * len(mode_chunk) + 0.7,
+                    (2.05 if len(alphas) >= 5 else 2.35) * len(alphas),
+                ),
                 sharex=True,
                 sharey=True,
                 squeeze=False,
@@ -1599,7 +1616,7 @@ def example_optimization_plot(
                             color="yellow",
                             markersize=8 if len(targets) == 1 else 4,
                         )
-                    ax.set_title(rf"$\alpha = {alpha:g},\; N = {mode}$")
+                    ax.set_title(rf"$\alpha = {_format_alpha_math(alpha)},\; N = {mode}$")
                     if column == 0:
                         ax.set_ylabel("y-coordinate")
                     if row == len(alphas) - 1:
@@ -1611,26 +1628,25 @@ def example_optimization_plot(
             plt.close(fig)
 
     # 5. Summary single-axis plots (no subplots)
-    def _format_alpha_math(alpha: float) -> str:
-        if alpha == 0:
-            return "0"
-        exp = math.log10(abs(alpha))
-        if abs(exp - round(exp)) < 1e-9:
-            e = round(exp)
-            return "1" if e == 0 else f"10^{{{e}}}"
-        return f"{alpha:g}"
-
     def _plot_metric_vs_modes(
         values_by_key: dict[tuple[float, int], float],
         *,
         ylabel: str,
         destination: Path,
         ymin_zero: bool = False,
+        auto_log: bool = False,
     ) -> None:
         if not overwrite and destination.exists():
             return
         fig, ax = plt.subplots(figsize=(6.2, 4.1))
         n_alphas = len(alphas)
+        all_ys = [v for v in values_by_key.values() if math.isfinite(v)]
+        use_log = (
+            auto_log
+            and bool(all_ys)
+            and min(all_ys) > 0
+            and (max(all_ys) / min(all_ys) > 100 or max(all_ys) < 1e-3)
+        )
         for idx, alpha in enumerate(alphas):
             xs_m = [mode for mode in modes if (alpha, mode) in values_by_key]
             ys_m = [values_by_key[(alpha, mode)] for mode in xs_m]
@@ -1647,7 +1663,9 @@ def example_optimization_plot(
         ax.set_xticks(modes, [str(mode) for mode in modes])
         ax.set_xlabel("Maximum Fourier mode $N$")
         ax.set_ylabel(ylabel)
-        if ymin_zero:
+        if use_log:
+            ax.set_yscale("log")
+        elif ymin_zero:
             ax.set_ylim(bottom=0.0)
         ax.grid(True, which="both", alpha=0.3)
         ax.legend(handlelength=2.8)
@@ -1667,6 +1685,7 @@ def example_optimization_plot(
                 ylabel="Final objective value $J$",
                 destination=path / "final_objective.svg",
                 ymin_zero=True,
+                auto_log=True,
             )
 
         if all(summary is not None and "disk_red_pct" in summary for _, _, _, summary in runs):

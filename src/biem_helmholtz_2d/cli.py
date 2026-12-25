@@ -94,10 +94,10 @@ def _configuration(
             "k": 4,
             "alpha": 1,
             "eta": 1,
-            "target": [[0.5, 2.5]],
+            "target": [[0.0, 1.5]],
             "desired_total_field": 0,
             "n_solve": 256,
-            "mode_counts": (5, 10, 15, 20),
+            "mode_counts": (3, 6, 9, 12),
             "r_min": 0.1,
         }
     elif objective == "cloaking":
@@ -250,7 +250,15 @@ def optimize(
     alphas = (
         alpha_regs
         if alpha_regs is not None
-        else ((0, 1e-3, 1e-2, 1e-1) if objective == "cloak16" else (0, 1e-2, 1e-1, 1))
+        else (
+            (0, 1e-3, 1e-2, 1e-1)
+            if objective == "cloak16"
+            else (
+                (0.0, 1.0 / 9**2, 1.0 / 6**2, 1.0 / 3**2)
+                if objective == "point"
+                else (0, 1e-2, 1e-1, 1)
+            )
+        )
     )
     for alpha_reg in alphas:
         for n_modes in modes:
