@@ -283,6 +283,19 @@ def example_accuracy(
     example_accuracy_plot(path)
 
 
+def _format_reference(reference: Any, /) -> str | None:
+    arr = np_compat.asarray(reference)
+    if arr.size != 1:
+        return None
+    value = arr.item()
+    if isinstance(value, complex):
+        if value.imag == 0:
+            return f"${value.real:g}$"
+        sign = "-" if value.imag < 0 else "+"
+        return f"${value.real:g} {sign} {abs(value.imag):g}i$"
+    return f"${value:g}$"
+
+
 def example_accuracy_plot(path: Path, /) -> None:
     """Plot saved convergence studies and the field."""
     data = json.loads((path / "accuracy.json").read_text())
@@ -292,30 +305,66 @@ def example_accuracy_plot(path: Path, /) -> None:
     settings = data["settings"]
     n_solve, n_quad = settings["n_solve"], settings["n_quad"]
 
-    def error_plot(values: Any, reference: Any, destination: Path) -> None:
+    def reference_ylabel(base: str, reference: Any) -> str:
+        formatted = _format_reference(reference)
+        return f"{base} ({formatted})" if formatted is not None else base
+
+    def error_plot(
+        values: Any,
+        reference: Any,
+        destination: Path,
+        *,
+        diagonal_only: bool = False,
+    ) -> None:
         fig, ax = plt.subplots()
-        n_series = len(n_solve)
-        for idx, (solve, row) in enumerate(zip(n_solve, values, strict=True)):
-            samples = sorted(zip(n_quad, row, strict=True), key=lambda sample: sample[0])
-            orders, sampled_values = zip(*samples, strict=True)
-            errors = np_compat.abs(np_compat.asarray(sampled_values) - reference)
+        common = sorted(
+            (
+                (solve, i, j)
+                for i, solve in enumerate(n_solve)
+                for j, quad in enumerate(n_quad)
+                if solve == quad
+            ),
+            key=lambda item: item[0],
+        )
+        if diagonal_only and common:
+            orders = [order for order, _, _ in common]
+            sampled = np_compat.asarray([values[i][j] for _, i, j in common])
+            errors = np_compat.abs(sampled - reference)
             if errors.ndim > 1:
                 errors = np_compat.max(errors, axis=tuple(range(1, errors.ndim)))
             ax.loglog(
                 orders,
                 np_compat.maximum(errors, 1e-300),
-                **cud_line_style(idx, total=n_series, sparse_first=True, with_marker=True),
+                **cud_line_style(0, total=1, with_marker=True),
                 linewidth=1.5,
                 markersize=4.5,
-                label=f"n = {solve}",
             )
-        ticks = sorted(set(n_quad))
-        ax.set_xticks(ticks, [str(n) for n in ticks])
-        ax.xaxis.set_minor_locator(NullLocator())
-        ax.set_xlabel(r"Integration parameter $n$ ($2n-1$ nodes)")
-        ax.set_ylabel("Absolute difference from reference")
+            ax.set_xticks(orders, [str(n) for n in orders])
+            ax.xaxis.set_minor_locator(NullLocator())
+            ax.set_xlabel(r"Quadrature parameter $n$")
+        else:
+            n_series = len(n_solve)
+            for idx, (solve, row) in enumerate(zip(n_solve, values, strict=True)):
+                samples = sorted(zip(n_quad, row, strict=True), key=lambda sample: sample[0])
+                orders, sampled_values = zip(*samples, strict=True)
+                errors = np_compat.abs(np_compat.asarray(sampled_values) - reference)
+                if errors.ndim > 1:
+                    errors = np_compat.max(errors, axis=tuple(range(1, errors.ndim)))
+                ax.loglog(
+                    orders,
+                    np_compat.maximum(errors, 1e-300),
+                    **cud_line_style(idx, total=n_series, sparse_first=True, with_marker=True),
+                    linewidth=1.5,
+                    markersize=4.5,
+                    label=f"$n = {solve}$",
+                )
+            ticks = sorted(set(n_quad))
+            ax.set_xticks(ticks, [str(n) for n in ticks])
+            ax.xaxis.set_minor_locator(NullLocator())
+            ax.set_xlabel(r"Quadrature parameter $n^*$ for scattered field")
+            ax.legend(title="Quadrature parameter for Nyström method", handlelength=2.8)
+        ax.set_ylabel(reference_ylabel("Absolute difference from reference", reference))
         ax.grid(True, which="both", alpha=0.3)
-        ax.legend(title="Solve parameter", handlelength=2.8)
         fig.tight_layout()
         fig.savefig(destination)
         plt.close(fig)
@@ -340,6 +389,7 @@ def example_accuracy_plot(path: Path, /) -> None:
             derivative_values[..., index],
             derivative_reference[index],
             directory / "shape_derivative.svg",
+            diagonal_only=True,
         )
         fig, ax = plt.subplots()
         ax.loglog(
@@ -351,8 +401,12 @@ def example_accuracy_plot(path: Path, /) -> None:
             linewidth=1.5,
             markersize=4.5,
         )
-        ax.set_xlabel(r"Finite-difference step size $h$")
-        ax.set_ylabel("Absolute difference from reference adjoint")
+        ax.set_xlabel("Finite-difference step size")
+        ax.set_ylabel(
+            reference_ylabel(
+                "Absolute difference from reference adjoint", derivative_reference[index]
+            )
+        )
         ax.grid(True, which="major", alpha=0.3)
         ax.grid(True, which="minor", alpha=0.1)
         fig.tight_layout()

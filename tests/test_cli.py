@@ -115,11 +115,11 @@ def test_accuracy_and_plot(
     invoke(["plot-accuracy", "--path", str(directory)])
     assert all((directory / name).is_file() for name in figures)
     scattered = (directory / "scattered_field.svg").read_text()
-    assert "Integration parameter $n$ ($2n-1$ nodes)" in scattered
+    assert "Quadrature parameter $n^*$ for scattered field" in scattered
     assert "Absolute difference from reference" in scattered
     assert "Real part of the total field" in (directory / "total_field.svg").read_text()
     central = (directory / "highest_mode" / "central_difference.svg").read_text()
-    assert "Finite-difference step size $h$" in central
+    assert "Finite-difference step size" in central
     assert "Absolute difference from reference adjoint" in central
 
 

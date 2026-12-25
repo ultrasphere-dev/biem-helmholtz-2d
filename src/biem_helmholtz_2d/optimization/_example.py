@@ -13,7 +13,9 @@ from array_api.latest import Array
 from array_api_compat import array_namespace
 from array_api_shape_check import check_shapes
 from ie_circle import NystromInterpolant, trapezoidal_quadrature
+from matplotlib import colors as mcolors
 from matplotlib import pyplot as plt
+from matplotlib.patches import Patch
 from tqdm import tqdm
 
 from biem_helmholtz_2d._acoustic import plot_near_field_prepare, scattering_dirichlet
@@ -1607,6 +1609,176 @@ def example_optimization_plot(
                 fig.colorbar(image, ax=axes.ravel().tolist(), label="Real part")
             fig.savefig(destination)
             plt.close(fig)
+
+    # 5. Summary single-axis plots (no subplots)
+    def _format_alpha_math(alpha: float) -> str:
+        if alpha == 0:
+            return "0"
+        exp = math.log10(abs(alpha))
+        if abs(exp - round(exp)) < 1e-9:
+            e = round(exp)
+            return "1" if e == 0 else f"10^{{{e}}}"
+        return f"{alpha:g}"
+
+    def _plot_metric_vs_modes(
+        values_by_key: dict[tuple[float, int], float],
+        *,
+        ylabel: str,
+        destination: Path,
+        ymin_zero: bool = False,
+    ) -> None:
+        if not overwrite and destination.exists():
+            return
+        fig, ax = plt.subplots(figsize=(6.2, 4.1))
+        n_alphas = len(alphas)
+        for idx, alpha in enumerate(alphas):
+            xs_m = [mode for mode in modes if (alpha, mode) in values_by_key]
+            ys_m = [values_by_key[(alpha, mode)] for mode in xs_m]
+            if not xs_m:
+                continue
+            ax.plot(
+                xs_m,
+                ys_m,
+                **cud_line_style(idx, total=n_alphas, sparse_first=True, with_marker=True),
+                linewidth=1.7,
+                markersize=5.5,
+                label=rf"$\alpha = {_format_alpha_math(alpha)}$",
+            )
+        ax.set_xticks(modes, [str(mode) for mode in modes])
+        ax.set_xlabel("Maximum Fourier mode $N$")
+        ax.set_ylabel(ylabel)
+        if ymin_zero:
+            ax.set_ylim(bottom=0.0)
+        ax.grid(True, which="both", alpha=0.3)
+        ax.legend(handlelength=2.8)
+        fig.tight_layout()
+        fig.savefig(destination)
+        plt.close(fig)
+
+    if len(modes) > 1 or len(alphas) > 1:
+        final_obj = {
+            (history["alpha_reg"], history["n_modes"]): float(history["val_hist"][-1])
+            for _, history, _, _ in runs
+            if history.get("val_hist")
+        }
+        if final_obj:
+            _plot_metric_vs_modes(
+                final_obj,
+                ylabel="Final objective value $J$",
+                destination=path / "final_objective.svg",
+                ymin_zero=True,
+            )
+
+        if all(summary is not None and "disk_red_pct" in summary for _, _, _, summary in runs):
+            _plot_metric_vs_modes(
+                {
+                    (history["alpha_reg"], history["n_modes"]): float(summary["disk_red_pct"])
+                    for _, history, _, summary in runs
+                    if summary is not None
+                },
+                ylabel=r"Field energy reduction in $B_1$ (%)",
+                destination=path / "disk_energy_reduction.svg",
+            )
+
+        if all(summary is not None and "sigma_cloak_only" in summary for _, _, _, summary in runs):
+            _plot_metric_vs_modes(
+                {
+                    (history["alpha_reg"], history["n_modes"]): float(summary["sigma_cloak_only"])
+                    for _, history, _, summary in runs
+                    if summary is not None
+                },
+                ylabel=r"Cloak scattering cross-section $\sigma_{\mathrm{cloak}}$",
+                destination=path / "sigma_cloak.svg",
+                ymin_zero=True,
+            )
+
+        if all(summary is not None and "opt_elapsed_s" in summary for _, _, _, summary in runs):
+            _plot_metric_vs_modes(
+                {
+                    (history["alpha_reg"], history["n_modes"]): float(summary["opt_elapsed_s"])
+                    for _, history, _, summary in runs
+                    if summary is not None
+                },
+                ylabel="Computation time (s)",
+                destination=path / "elapsed_time.svg",
+                ymin_zero=True,
+            )
+
+        if all((directory / "blind_eval_fields.npz").is_file() for directory, _, _, _ in runs):
+            destination = path / "blind_reduction_boxplot.svg"
+            if overwrite or not destination.exists():
+                blind_map: dict[tuple[float, int], Any] = {}
+                for directory, history, _, _ in runs:
+                    with np_compat.load(directory / "blind_eval_fields.npz") as npz:
+                        if "reductions_pct" in npz.files:
+                            blind_map[(history["alpha_reg"], history["n_modes"])] = np_compat.asarray(
+                                npz["reductions_pct"], dtype=np_compat.float64
+                            )
+                if blind_map:
+                    fig, ax = plt.subplots(figsize=(7.2, 4.4))
+                    offsets = (
+                        np_compat.linspace(-0.27, 0.27, len(modes))
+                        if len(modes) > 1
+                        else np_compat.asarray([0.0])
+                    )
+                    width = 0.145 if len(modes) > 1 else 0.35
+                    legend_handles: list[Patch] = []
+                    for m_idx, mode in enumerate(modes):
+                        color = CUD_COLORS[m_idx % len(CUD_COLORS)]
+                        hatch = CUD_HATCHES[m_idx % len(CUD_HATCHES)]
+                        marker = CUD_MARKERS[m_idx % len(CUD_MARKERS)]
+                        face = mcolors.to_rgba(color, 0.30)
+                        legend_handles.append(
+                            Patch(
+                                facecolor=face,
+                                edgecolor=color,
+                                hatch=hatch,
+                                linewidth=1.2,
+                                label=f"$N = {mode}$",
+                            )
+                        )
+                        for g_idx, alpha in enumerate(alphas):
+                            samples = blind_map.get((alpha, mode))
+                            if samples is None:
+                                continue
+                            bp = ax.boxplot(
+                                [samples],
+                                positions=[float(g_idx + offsets[m_idx])],
+                                widths=width,
+                                patch_artist=True,
+                                manage_ticks=False,
+                                boxprops={
+                                    "facecolor": face,
+                                    "edgecolor": color,
+                                    "linewidth": 1.2,
+                                },
+                                medianprops={"color": "black", "linewidth": 1.6},
+                                whiskerprops={"color": color, "linewidth": 1.1},
+                                capprops={"color": color, "linewidth": 1.1},
+                                flierprops={
+                                    "marker": marker,
+                                    "markersize": 3.5,
+                                    "markerfacecolor": "none",
+                                    "markeredgecolor": color,
+                                    "markeredgewidth": 0.9,
+                                },
+                            )
+                            for patch in bp["boxes"]:
+                                patch.set_hatch(hatch)
+                    for g_idx in range(len(alphas) - 1):
+                        ax.axvline(g_idx + 0.5, color="#bbbbbb", linestyle=":", linewidth=0.9)
+                    ax.set_xticks(
+                        list(range(len(alphas))),
+                        [rf"$\alpha = {_format_alpha_math(a)}$" for a in alphas],
+                    )
+                    ax.set_xlim(-0.5, len(alphas) - 0.5)
+                    ax.set_xlabel(r"Regularization parameter $\alpha$")
+                    ax.set_ylabel("Scattering cross-section reduction (%)")
+                    ax.grid(True, axis="y", alpha=0.3)
+                    ax.legend(handles=legend_handles, loc="lower right", handlelength=2.2)
+                    fig.tight_layout()
+                    fig.savefig(destination)
+                    plt.close(fig)
 
 
 def _fit_star_shape_from_curve(curve: Any, /, *, n_modes: int = 5) -> ParameterShape:
