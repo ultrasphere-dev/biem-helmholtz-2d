@@ -14,6 +14,7 @@ from biem_helmholtz_2d.optimization._example import (
     example_optimization,
     example_optimization_plot,
     plot_eval_cloak,
+    plot_near_fields,
 )
 
 try:
@@ -473,6 +474,10 @@ def plot_eval_cloak_cmd(
     out: pathlib.Path | None = None,
     labels: tuple[str, ...] | None = None,
     reevaluate_shared: bool = True,
+    fig_width: float | None = None,
+    font_size: float | None = None,
+    xlim: tuple[float, float] | None = None,
+    ylim: tuple[float, float] | None = None,
     verbose: bool = False,
 ) -> None:
     """
@@ -489,12 +494,89 @@ def plot_eval_cloak_cmd(
     reevaluate_shared : bool
         When comparing multiple runs with different saved hidden objects, re-evaluate
         other cloaks on the first run's hidden object so wavefields match.
+    fig_width : float or None
+        Optional target figure width in inches for wavefield plots.
+    font_size : float or None
+        Optional base font size in points for wavefield plots.
+    xlim : tuple[float, float] or None
+        Optional x-axis limits for wavefield plots.
+    ylim : tuple[float, float] or None
+        Optional y-axis limits for wavefield plots.
     verbose : bool
         Enable debug logging.
 
     """
-    plot_eval_cloak(paths, out=out, labels=labels, reevaluate_shared=reevaluate_shared)
+    plot_eval_cloak(
+        paths,
+        out=out,
+        labels=labels,
+        reevaluate_shared=reevaluate_shared,
+        fig_width=fig_width,
+        font_size=font_size,
+        xlim=xlim,
+        ylim=ylim,
+    )
     LOG.info("Plotted cloak evaluation figures to %s", out or paths[0] / "plots")
+
+
+@app.command(name="plot-near-field")
+def plot_near_field_cmd(
+    paths: tuple[pathlib.Path, ...],
+    *,
+    out: pathlib.Path | None = None,
+    field: Literal["utot", "uscat", "uin"] = "utot",
+    component: Literal["re", "im", "abs"] = "re",
+    shared_scale: bool = True,
+    show_title: bool = False,
+    fmt: Literal["png", "svg"] = "png",
+    dpi: int = 200,
+    fig_width: float | None = None,
+    font_size: float | None = None,
+    verbose: bool = False,
+) -> None:
+    """
+    Extract and plot standalone near-field wavefields from optimization run directories.
+
+    Parameters
+    ----------
+    paths : tuple[pathlib.Path, ...]
+        One or more optimization run directories containing ``optimized_near_field.json``.
+    out : pathlib.Path or None
+        Output directory for standalone figures.
+    field : {"utot", "uscat", "uin"}
+        Wavefield to plot: total (``utot``), scattered (``uscat``), or incident (``uin``).
+    component : {"re", "im", "abs"}
+        Component to plot: real part, imaginary part, or magnitude.
+    shared_scale : bool
+        Use a shared color scale across all ``paths``.
+    show_title : bool
+        Display ``alpha`` and ``N`` in each figure title.
+    fmt : {"png", "svg"}
+        Output file format.
+    dpi : int
+        Resolution in dots per inch (used for raster formats).
+    fig_width : float or None
+        Optional target figure width in inches (useful for exact print scaling).
+    font_size : float or None
+        Optional base font size in points for axis labels and ticks.
+    verbose : bool
+        Enable debug logging.
+
+    """
+    saved = plot_near_fields(
+        paths,
+        out=out,
+        field=field,
+        component=component,
+        shared_scale=shared_scale,
+        show_title=show_title,
+        fmt=fmt,
+        dpi=dpi,
+        fig_width=fig_width,
+        font_size=font_size,
+    )
+    for destination in saved:
+        LOG.info("Saved near-field figure to %s", destination)
 
 
 def main() -> None:

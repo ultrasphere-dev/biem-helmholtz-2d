@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import array_api_compat.numpy as np_compat
 import orjson
@@ -1468,7 +1469,12 @@ def example_optimization_plot(
             if row == grid_rows - 1:
                 ax.set_xlabel("Fourier mode $m$")
             if col == 0:
-                ax.set_ylabel(r"$\sqrt{\langle a_m^2 + b_m^2 \rangle}$")
+                if n_bodies == 1:
+                    ax.set_ylabel(r"$\sqrt{a_m^2 + b_m^2}$")
+                else:
+                    ax.set_ylabel(
+                        rf"$\sqrt{{\frac{{1}}{{{n_bodies}}} \sum_{{a=1}}^{{{n_bodies}}} (a_{{a, m}}^2 + b_{{a, m}}^2)}}$"
+                    )
             ax.grid(True, which="both", alpha=0.25)
         for ax in axes.flat[count:]:
             ax.set_visible(False)
@@ -2060,42 +2066,71 @@ def _save_wavefield(
     mode: str,
     destination: Path,
     title: str | None = None,
+    fig_width: float | None = None,
+    font_size: float | None = None,
+    xlim: tuple[float, float] | None = None,
+    ylim: tuple[float, float] | None = None,
 ) -> None:
-    fig, ax = plt.subplots(figsize=(5.5, 4.8))
-    if mode == "re":
-        data = np_compat.real(field)
-        cmap, vmin, vmax, cbar_label = "RdBu_r", -2.0, 2.0, r"$\mathrm{Re}(u)$"
+    x0, x1 = xlim if xlim is not None else (float(extent[0]), float(extent[1]))
+    y0, y1 = ylim if ylim is not None else (float(extent[2]), float(extent[3]))
+    aspect = (x1 - x0) / (y1 - y0) if y1 > y0 else 1.0
+    if fig_width is not None:
+        figsize = (fig_width, max(1.6, (fig_width - 0.85) / aspect + 0.42))
     else:
-        data = np_compat.abs(field)
-        cmap, vmin, vmax, cbar_label = "viridis", 0.0, 2.0, r"$|u|$"
-    im = ax.imshow(data.T, extent=extent, origin="lower", cmap=cmap, vmin=vmin, vmax=vmax)
-    ax.plot(
-        np_compat.append(obj_curve[:, 0], obj_curve[0, 0]),
-        np_compat.append(obj_curve[:, 1], obj_curve[0, 1]),
-        color="black" if mode == "re" else "white",
-        linewidth=1.5,
+        figsize = (5.5, 4.8)
+    rc_ctx = (
+        plt.rc_context({
+            "font.size": font_size,
+            "axes.labelsize": font_size,
+            "xtick.labelsize": font_size,
+            "ytick.labelsize": font_size,
+        })
+        if font_size is not None
+        else plt.rc_context({})
     )
-    if cloak_curves is not None:
-        xs, ys = cloak_curves
-        for x, y in zip(xs, ys, strict=True):
-            ax.plot(x, y, color="black" if mode == "re" else "white", linewidth=1.0)
-    theta = np_compat.linspace(0.0, 2.0 * math.pi, 200)
-    ax.plot(
-        np_compat.cos(theta),
-        np_compat.sin(theta),
-        "--",
-        color="gray" if mode == "re" else "lightgray",
-        linewidth=0.8,
-        alpha=0.8,
-    )
-    ax.set(xlabel="$x$", ylabel="$y$")
-    if title is not None:
-        ax.set_title(title)
-    ax.set_aspect("equal")
-    fig.colorbar(im, ax=ax, label=cbar_label, shrink=0.85)
-    fig.tight_layout()
-    fig.savefig(destination, dpi=200)
-    plt.close(fig)
+    with rc_ctx:
+        fig, ax = plt.subplots(figsize=figsize, layout="constrained")
+        if mode == "re":
+            data = np_compat.real(field)
+            cmap, vmin, vmax, cbar_label = "RdBu_r", -2.0, 2.0, r"$\mathrm{Re}(u_{\mathrm{tot}})$"
+        else:
+            data = np_compat.abs(field)
+            cmap, vmin, vmax, cbar_label = "viridis", 0.0, 2.0, r"$|u_{\mathrm{tot}}|$"
+        im = ax.imshow(data.T, extent=extent, origin="lower", cmap=cmap, vmin=vmin, vmax=vmax)
+        ax.plot(
+            np_compat.append(obj_curve[:, 0], obj_curve[0, 0]),
+            np_compat.append(obj_curve[:, 1], obj_curve[0, 1]),
+            color="black" if mode == "re" else "white",
+            linewidth=1.5,
+        )
+        if cloak_curves is not None:
+            xs, ys = cloak_curves
+            for x, y in zip(xs, ys, strict=True):
+                ax.plot(x, y, color="black" if mode == "re" else "white", linewidth=1.0)
+        theta = np_compat.linspace(0.0, 2.0 * math.pi, 200)
+        ax.plot(
+            np_compat.cos(theta),
+            np_compat.sin(theta),
+            "--",
+            color="gray" if mode == "re" else "lightgray",
+            linewidth=0.9,
+            alpha=0.85,
+        )
+        ax.set(xlim=(x0, x1), ylim=(y0, y1), xlabel="$x$", ylabel="$y$")
+        if title is not None:
+            ax.set_title(title)
+        ax.set_aspect("equal")
+        cbar = fig.colorbar(im, ax=ax, label=cbar_label, shrink=0.9)
+        if font_size is not None:
+            cbar.ax.tick_params(labelsize=font_size)
+            cbar.set_label(cbar_label, size=font_size)
+        fig.savefig(
+            destination,
+            dpi=220 if fig_width is not None else 200,
+            bbox_inches="tight" if fig_width is not None else None,
+            pad_inches=0.03,
+        )
+        plt.close(fig)
 
 
 def plot_eval_cloak(
@@ -2105,6 +2140,10 @@ def plot_eval_cloak(
     out: Path | None = None,
     labels: tuple[str, ...] | None = None,
     reevaluate_shared: bool = True,
+    fig_width: float | None = None,
+    font_size: float | None = None,
+    xlim: tuple[float, float] | None = None,
+    ylim: tuple[float, float] | None = None,
 ) -> None:
     """Plot standalone wavefields, shapes, convergence, and 50-object blind distributions."""
     if not paths:
@@ -2154,6 +2193,10 @@ def plot_eval_cloak(
         cloak_curves=None,
         mode="re",
         destination=out_dir / "bare_re_u.png",
+        fig_width=fig_width,
+        font_size=font_size,
+        xlim=xlim,
+        ylim=ylim,
     )
     _save_wavefield(
         ref_u_bare,
@@ -2162,6 +2205,10 @@ def plot_eval_cloak(
         cloak_curves=None,
         mode="abs",
         destination=out_dir / "bare_abs_u.png",
+        fig_width=fig_width,
+        font_size=font_size,
+        xlim=xlim,
+        ylim=ylim,
     )
 
     # 2. Cloaked wavefields & standalone shapes
@@ -2207,6 +2254,10 @@ def plot_eval_cloak(
             cloak_curves=item["curves"],
             mode="re",
             destination=out_dir / f"{item['slug']}_re_u.png",
+            fig_width=fig_width,
+            font_size=font_size,
+            xlim=xlim,
+            ylim=ylim,
         )
         _save_wavefield(
             u_cloaked,
@@ -2215,6 +2266,10 @@ def plot_eval_cloak(
             cloak_curves=item["curves"],
             mode="abs",
             destination=out_dir / f"{item['slug']}_abs_u.png",
+            fig_width=fig_width,
+            font_size=font_size,
+            xlim=xlim,
+            ylim=ylim,
         )
 
         # Standalone shape SVG
@@ -2313,3 +2368,160 @@ def plot_eval_cloak(
     fig.tight_layout()
     fig.savefig(out_dir / "distribution_scatter.svg")
     plt.close(fig)
+
+
+_NEAR_FIELD_LABELS: dict[tuple[str, str], str] = {
+    ("utot", "re"): r"$\mathrm{Re}(u_{\mathrm{tot}})$",
+    ("utot", "im"): r"$\mathrm{Im}(u_{\mathrm{tot}})$",
+    ("utot", "abs"): r"$|u_{\mathrm{tot}}|$",
+    ("uscat", "re"): r"$\mathrm{Re}(u_{\mathrm{scat}})$",
+    ("uscat", "im"): r"$\mathrm{Im}(u_{\mathrm{scat}})$",
+    ("uscat", "abs"): r"$|u_{\mathrm{scat}}|$",
+    ("uin", "re"): r"$\mathrm{Re}(u_{\mathrm{in}})$",
+    ("uin", "im"): r"$\mathrm{Im}(u_{\mathrm{in}})$",
+    ("uin", "abs"): r"$|u_{\mathrm{in}}|$",
+}
+
+
+def plot_near_fields(
+    paths: tuple[Path, ...],
+    /,
+    *,
+    out: Path | None = None,
+    field: Literal["utot", "uscat", "uin"] = "utot",
+    component: Literal["re", "im", "abs"] = "re",
+    shared_scale: bool = True,
+    show_title: bool = False,
+    fmt: Literal["png", "svg"] = "png",
+    dpi: int = 200,
+    fig_width: float | None = None,
+    font_size: float | None = None,
+) -> list[Path]:
+    """Extract and plot standalone near-field wavefields from optimization run directories."""
+    if not paths:
+        raise ValueError("Provide at least one optimization run directory")
+    if out is not None:
+        out_dir = out
+    elif len(paths) == 1:
+        out_dir = paths[0] / "plots"
+    else:
+        out_dir = Path(os.path.commonpath([p.resolve() for p in paths])) / "plots"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    loaded: list[dict[str, Any]] = []
+    for directory in paths:
+        history = json.loads((directory / "optimization_history.json").read_text())
+        near_field_path = directory / "optimized_near_field.json"
+        near_field_data = json.loads(near_field_path.read_text())
+        if field not in near_field_data or component not in near_field_data[field]:
+            raise KeyError(f"Field '{field}.{component}' not found in {near_field_path}")
+        entry = near_field_data[field][component]
+        slug = (
+            f"{directory.parent.name}_{directory.name}"
+            if directory.parent.name.startswith("alpha_reg_")
+            else directory.name
+        )
+        loaded.append({
+            "slug": slug,
+            "history": history,
+            "curves": _curves_from_run(directory, history),
+            "entry": entry,
+        })
+
+    if component == "abs":
+        cmap = plt.get_cmap("viridis").with_extremes(bad="gray")
+        shared_vmin = 0.0
+        shared_vmax = max(float(item["entry"]["vmax"]) for item in loaded)
+    else:
+        cmap = plt.get_cmap("seismic").with_extremes(bad="gray")
+        shared_vmax = max(
+            max(abs(float(item["entry"]["vmin"])), abs(float(item["entry"]["vmax"])))
+            for item in loaded
+        )
+        shared_vmin = -shared_vmax
+
+    cbar_label = _NEAR_FIELD_LABELS[field, component]
+    saved: list[Path] = []
+    for item in loaded:
+        entry = item["entry"]
+        history = item["history"]
+        xs, ys = item["curves"]
+        extent = entry["extent"]
+        width = float(extent[1]) - float(extent[0])
+        height = float(extent[3]) - float(extent[2])
+        aspect = width / height if height > 0 else 1.0
+        if fig_width is not None:
+            actual_width = fig_width
+            fig_height = max(1.6, (fig_width - 0.85) / aspect + 0.45)
+        else:
+            fig_height = 3.4
+            actual_width = max(4.6, fig_height * aspect + 0.9)
+        if shared_scale:
+            vmin, vmax = shared_vmin, shared_vmax
+        elif component == "abs":
+            vmin, vmax = 0.0, float(entry["vmax"])
+        else:
+            mag = max(abs(float(entry["vmin"])), abs(float(entry["vmax"])))
+            vmin, vmax = -mag, mag
+
+        rc_ctx = (
+            plt.rc_context({
+                "font.size": font_size,
+                "axes.labelsize": font_size,
+                "xtick.labelsize": font_size,
+                "ytick.labelsize": font_size,
+            })
+            if font_size is not None
+            else plt.rc_context({})
+        )
+        with rc_ctx:
+            fig, ax = plt.subplots(figsize=(actual_width, fig_height), layout="constrained")
+            image = ax.imshow(
+                np_compat.asarray(entry["data"], dtype=np_compat.float64).T,
+                extent=extent,
+                origin="lower",
+                cmap=cmap,
+                vmin=vmin,
+                vmax=vmax,
+            )
+            for x, y in zip(xs, ys, strict=True):
+                ax.plot(x, y, color="black", linewidth=1.0)
+            targets = history.get("target")
+            if targets is None:
+                targets = (
+                    [history["target_point"]] if history.get("target_point") is not None else []
+                )
+            if targets:
+                points = np_compat.asarray(targets)
+                ax.plot(
+                    points[:, 0],
+                    points[:, 1],
+                    "x",
+                    color="yellow",
+                    markersize=7 if len(targets) == 1 else 4,
+                    markeredgewidth=1.4,
+                )
+            ax.set(
+                xlim=extent[:2],
+                ylim=extent[2:],
+                xlabel="$x$",
+                ylabel="$y$",
+            )
+            if show_title:
+                alpha_tex = _format_alpha_math(history["alpha_reg"])
+                ax.set_title(rf"$\alpha = {alpha_tex},\; N = {history['n_modes']}$")
+            ax.set_aspect("equal")
+            cbar = fig.colorbar(image, ax=ax, label=cbar_label, shrink=0.92, pad=0.03)
+            if font_size is not None:
+                cbar.ax.tick_params(labelsize=font_size)
+                cbar.set_label(cbar_label, size=font_size)
+            destination = out_dir / f"{item['slug']}_{field}_{component}.{fmt}"
+            fig.savefig(
+                destination,
+                dpi=dpi,
+                bbox_inches="tight" if fig_width is not None else None,
+                pad_inches=0.03,
+            )
+            plt.close(fig)
+        saved.append(destination)
+    return saved

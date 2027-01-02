@@ -168,3 +168,52 @@ def test_optimize_objective_options(objective: str) -> None:
 def test_invalid_target() -> None:
     with pytest.raises(CycloptsError):
         invoke(["accuracy", "--target", "0,1,2"])
+
+
+def test_plot_near_field(tmp_path: Path) -> None:
+    run_a = tmp_path / "alpha_reg_0" / "n_modes_3"
+    run_b = tmp_path / "alpha_reg_0.0277778" / "n_modes_3"
+    for run_dir, alpha_reg, scale in ((run_a, 0.0, 1.0), (run_b, 1.0 / 36.0, 0.5)):
+        run_dir.mkdir(parents=True)
+        history = {
+            "alpha_reg": alpha_reg,
+            "n_modes": 3,
+            "target": [[0.0, 1.5]],
+            "final_parameters": {
+                "center": [[-2.5, 0.0], [2.5, 0.0]],
+                "cos_coefs": [[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]],
+                "sin_coefs": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+            },
+        }
+        (run_dir / "optimization_history.json").write_text(json.dumps(history))
+        grid = [[scale, -scale], [0.0, scale]]
+        field_block = {
+            "re": {"data": grid, "extent": [-5.0, 5.0, -3.0, 3.0], "vmin": -scale, "vmax": scale},
+            "im": {"data": grid, "extent": [-5.0, 5.0, -3.0, 3.0], "vmin": -scale, "vmax": scale},
+            "abs": {
+                "data": [[abs(v) for v in row] for row in grid],
+                "extent": [-5.0, 5.0, -3.0, 3.0],
+                "vmin": 0.0,
+                "vmax": scale,
+            },
+        }
+        (run_dir / "optimized_near_field.json").write_text(
+            json.dumps({"uin": field_block, "uscat": field_block, "utot": field_block})
+        )
+
+    out_dir = tmp_path / "extracted"
+    invoke([
+        "plot-near-field",
+        str(run_a),
+        str(run_b),
+        "--field",
+        "uscat",
+        "--component",
+        "re",
+        "--out",
+        str(out_dir),
+        "--fmt",
+        "png",
+    ])
+    assert (out_dir / "alpha_reg_0_n_modes_3_uscat_re.png").is_file()
+    assert (out_dir / "alpha_reg_0.0277778_n_modes_3_uscat_re.png").is_file()
